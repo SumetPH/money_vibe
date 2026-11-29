@@ -430,4 +430,174 @@ void main() {
       expect(loads, 1);
     });
   });
+
+  group('prioritized & progressive initial load', () {
+    test(
+      'notifies listeners immediately as each module finishes without waiting for slower ones',
+      () async {
+        final accountsDone = Completer<void>();
+        final budgetsDone = Completer<void>();
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => {},
+          loaders: {
+            SyncModule.accounts: () => accountsDone.future,
+            SyncModule.budgets: () => budgetsDone.future,
+          },
+          refreshers: const {},
+        );
+
+        var accountsReadyNotifications = 0;
+        provider.addListener(() {
+          if (provider.readinessOf({SyncModule.accounts}) ==
+              DataReadiness.ready) {
+            accountsReadyNotifications++;
+          }
+        });
+
+        final initialization = provider.initialize();
+        accountsDone.complete();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          provider.readinessOf({SyncModule.accounts}),
+          DataReadiness.ready,
+        );
+        expect(
+          provider.readinessOf({SyncModule.budgets}),
+          DataReadiness.loading,
+        );
+        expect(accountsReadyNotifications, 1);
+
+        budgetsDone.complete();
+        await initialization;
+        expect(provider.readinessOf({SyncModule.budgets}), DataReadiness.ready);
+      },
+    );
+
+    test(
+      'marks all modules loading upfront and starts priority stage before secondary stage',
+      () async {
+        final stage1 = Completer<void>();
+        final started = <SyncModule>[];
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => {},
+          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
+          loaders: {
+            SyncModule.accounts: () {
+              started.add(SyncModule.accounts);
+              return stage1.future;
+            },
+            SyncModule.transactions: () async {
+              started.add(SyncModule.transactions);
+            },
+            SyncModule.budgets: () async {
+              started.add(SyncModule.budgets);
+            },
+            SyncModule.categories: () async {
+              started.add(SyncModule.categories);
+            },
+          },
+          refreshers: const {},
+        );
+
+        final initialization = provider.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          started,
+          containsAll([SyncModule.accounts, SyncModule.transactions]),
+        );
+        expect(started, isNot(contains(SyncModule.budgets)));
+        expect(started, isNot(contains(SyncModule.categories)));
+        expect(
+          provider.readinessOf({SyncModule.budgets, SyncModule.categories}),
+          DataReadiness.loading,
+        );
+        expect(
+          provider.readinessOf({SyncModule.transactions}),
+          DataReadiness.ready,
+        );
+
+        stage1.complete();
+        await initialization;
+
+        expect(
+          started,
+          containsAll([
+            SyncModule.accounts,
+            SyncModule.transactions,
+            SyncModule.budgets,
+            SyncModule.categories,
+          ]),
+        );
+      },
+    );
+
+    test(
+      'starts Stage 1 loader immediately without waiting for initial sync_logs read',
+      () async {
+        final beforeLogs = Completer<Map<String, DateTime>>();
+        var logReads = 0;
+        var stage1Started = false;
+        var refreshes = 0;
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () {
+            if (logReads++ == 0) return beforeLogs.future;
+            return Future.value({
+              'accounts': DateTime.utc(2026, 11, 29, 10, 5),
+            });
+          },
+          priorityModules: const {SyncModule.accounts},
+          loaders: {
+            SyncModule.accounts: () async {
+              stage1Started = true;
+            },
+          },
+          refreshers: {
+            SyncModule.accounts: () async {
+              refreshes++;
+            },
+          },
+        );
+
+        final initialization = provider.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(stage1Started, isTrue);
+        expect(
+          provider.readinessOf({SyncModule.accounts}),
+          DataReadiness.ready,
+        );
+
+        beforeLogs.complete({'accounts': DateTime.utc(2026, 11, 29, 10, 0)});
+        await initialization;
+        expect(refreshes, 1);
+      },
+    );
+
+    test(
+      'propagates initial sync_logs failure cleanly without unhandled async error',
+      () async {
+        final beforeLogs = Completer<Map<String, DateTime>>();
+        final stage1 = Completer<void>();
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () => beforeLogs.future,
+          priorityModules: const {SyncModule.accounts},
+          loaders: {SyncModule.accounts: () => stage1.future},
+          refreshers: const {},
+        );
+
+        final initialization = provider.initialize();
+        beforeLogs.completeError(StateError('sync_logs failed'));
+        await Future<void>.delayed(Duration.zero);
+        stage1.complete();
+
+        await expectLater(initialization, throwsStateError);
+      },
+    );
+  });
 }

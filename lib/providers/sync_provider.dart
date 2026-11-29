@@ -38,6 +38,7 @@ class SyncProvider extends ChangeNotifier {
 
   /// โหลดเฉพาะข้อมูลที่ Background Sync ต้องใช้
   final Map<SyncModule, SyncRefreshCallback> refreshers;
+  final Set<SyncModule> priorityModules;
   final DateTime Function() _now;
   final Duration cooldown;
 
@@ -72,6 +73,7 @@ class SyncProvider extends ChangeNotifier {
     required this.getSyncLogs,
     required this.loaders,
     required this.refreshers,
+    this.priorityModules = const {},
     DateTime Function()? now,
     this.cooldown = const Duration(seconds: 30),
   }) : _now = now ?? DateTime.now;
@@ -209,15 +211,47 @@ class SyncProvider extends ChangeNotifier {
   }
 
   Future<void> _initialize(int generation) async {
+    final allTargets = loaders.keys.toSet();
+    final priorityTargets =
+        priorityModules.map((module) => module.refreshTarget).toSet()
+          ..retainAll(allTargets);
+    final remainingTargets = allTargets.difference(priorityTargets);
+
+    _markModulesLoading(allTargets);
+
     if (!isAuthenticated()) {
-      _throwFirstError(await _loadModules(loaders.keys));
+      final errors = await _loadStagedModules(
+        generation,
+        priorityTargets: priorityTargets,
+        remainingTargets: remainingTargets,
+      );
+      if (generation != _generation) return;
+      _throwFirstError(errors);
       return;
     }
 
-    final before = await _readRemoteLogs();
+    // เริ่มอ่าน sync_logs (before) พร้อม Stage 1 เพื่อไม่ให้เสีย 1 round-trip ก่อนเริ่มโหลด
+    // จับ error ไว้ล่วงหน้าเพื่อกัน unhandled async exception ระหว่างรอโหลด Stage 1/2
+    final beforeFuture = _readRemoteLogs()
+        .then<(Map<SyncModule, DateTime>?, (Object, StackTrace)?)>(
+          (logs) => (logs, null),
+          onError: (Object error, StackTrace stackTrace) =>
+              (null, (error, stackTrace)),
+        );
+
+    final errors = await _loadStagedModules(
+      generation,
+      priorityTargets: priorityTargets,
+      remainingTargets: remainingTargets,
+    );
     if (generation != _generation) return;
-    final errors = await _loadModules(loaders.keys);
+
+    final (before, beforeError) = await beforeFuture;
     if (generation != _generation) return;
+    if (beforeError != null) {
+      Error.throwWithStackTrace(beforeError.$1, beforeError.$2);
+    }
+
     final after = await _readRemoteLogs();
     if (generation != _generation) return;
 
@@ -228,7 +262,7 @@ class SyncProvider extends ChangeNotifier {
     };
     _localTimestamps
       ..clear()
-      ..addEntries(before.entries.where((e) => loaded.contains(e.key)));
+      ..addEntries(before!.entries.where((e) => loaded.contains(e.key)));
     _hasBaseline = true;
     await _refreshChanged({
       for (final entry in after.entries)
@@ -239,18 +273,46 @@ class SyncProvider extends ChangeNotifier {
     _throwFirstError(errors);
   }
 
-  /// โหลดทุก module ขนานกัน module ที่ล้มเหลวไม่ทำให้ตัวอื่นหยุด คืน error ที่เกิดขึ้น
-  Future<Map<SyncModule, (Object, StackTrace)>> _loadModules(
-    Iterable<SyncModule> modules,
-  ) async {
-    final generation = _generation;
-    final targets = modules.toSet();
-    for (final module in targets) {
-      if (_readiness[module] != DataReadiness.ready) {
+  Future<Map<SyncModule, (Object, StackTrace)>> _loadStagedModules(
+    int generation, {
+    required Set<SyncModule> priorityTargets,
+    required Set<SyncModule> remainingTargets,
+  }) async {
+    final errors = <SyncModule, (Object, StackTrace)>{};
+    if (priorityTargets.isNotEmpty) {
+      errors.addAll(await _loadModules(priorityTargets, markLoading: false));
+      if (generation != _generation) return errors;
+    }
+    if (remainingTargets.isNotEmpty) {
+      errors.addAll(await _loadModules(remainingTargets, markLoading: false));
+    }
+    return errors;
+  }
+
+  void _markModulesLoading(Iterable<SyncModule> modules) {
+    var changed = false;
+    for (final module in modules) {
+      if (_readiness[module] != DataReadiness.ready &&
+          _readiness[module] != DataReadiness.loading) {
         _readiness[module] = DataReadiness.loading;
+        changed = true;
       }
     }
-    notifyListeners();
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  /// โหลดทุก module ขนานกัน และแจ้ง readiness ทันทีที่แต่ละตัวเสร็จ
+  Future<Map<SyncModule, (Object, StackTrace)>> _loadModules(
+    Iterable<SyncModule> modules, {
+    bool markLoading = true,
+  }) async {
+    final generation = _generation;
+    final targets = modules.toSet();
+    if (markLoading) {
+      _markModulesLoading(targets);
+    }
 
     final errors = <SyncModule, (Object, StackTrace)>{};
     await Future.wait(
@@ -259,16 +321,17 @@ class SyncProvider extends ChangeNotifier {
           await loaders[module]!();
           if (generation != _generation) return;
           _readiness[module] = DataReadiness.ready;
+          notifyListeners();
         } catch (error, stackTrace) {
           if (generation != _generation) return;
           if (_readiness[module] != DataReadiness.ready) {
             _readiness[module] = DataReadiness.failed;
           }
           errors[module] = (error, stackTrace);
+          notifyListeners();
         }
       }),
     );
-    notifyListeners();
     return errors;
   }
 

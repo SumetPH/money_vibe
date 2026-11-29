@@ -30,6 +30,7 @@ class AccountProvider extends ChangeNotifier {
   bool _showHiddenAccounts = false;
   bool _isLoading = false;
   int _stateVersion = 0;
+  int _secondaryLoadVersion = 0;
   Future<void>? _activeLoad;
   Future<void>? _activeMarketDataUpdate;
 
@@ -100,23 +101,12 @@ class AccountProvider extends ChangeNotifier {
       final results = await Future.wait<Object>([
         _db.getAccounts(),
         _db.getPortfolioHoldings(),
-        _db.getStockTrades(),
-        _db.getStockPurchases(),
-        _db.getPortfolioAnnualReports(),
-        _db.getInvestmentPlanMonthStatuses(),
-        _db.getPortfolioAllocationTargets(),
       ]);
       if (_stateVersion != loadVersion) {
         throw StateError('Account state changed during refresh');
       }
       final accounts = results[0] as List<Account>;
       final holdings = results[1] as List<StockHolding>;
-      final stockTrades = results[2] as List<StockTrade>;
-      final stockPurchases = results[3] as List<StockPurchase>;
-      final annualReports = results[4] as List<PortfolioAnnualReport>;
-      final investmentPlanStatuses =
-          results[5] as List<InvestmentPlanMonthStatus>;
-      final allocationTargets = results[6] as List<PortfolioAllocationTarget>;
 
       // Sort by sortOrder to ensure correct order
       accounts.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
@@ -132,6 +122,42 @@ class AccountProvider extends ChangeNotifier {
           (a, b) => a.sortOrder.compareTo(b.sortOrder),
         );
       }
+
+      debugPrint(
+        'AccountProvider: Loaded ${_accounts.length} accounts, ${holdings.length} holdings',
+      );
+
+      final secondaryLoadVersion = ++_secondaryLoadVersion;
+      // ไม่ await: โหลดข้อมูลพอร์ตเชิงลึก, เรทเงินตรา และ migrate filter เบื้องหลังหลังข้อมูลหลักพร้อม
+      unawaited(_loadSecondaryPortfolioData(secondaryLoadVersion));
+      if (refreshExchangeRate) unawaited(_refreshForeignExchangeRates());
+      unawaited(_migrateLegacyNetWorthFilter());
+    } catch (e) {
+      debugPrint('AccountProvider: Init error: $e');
+      rethrow;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  Future<void> _loadSecondaryPortfolioData(int loadVersion) async {
+    try {
+      final results = await Future.wait<Object>([
+        _db.getStockTrades(),
+        _db.getStockPurchases(),
+        _db.getPortfolioAnnualReports(),
+        _db.getInvestmentPlanMonthStatuses(),
+        _db.getPortfolioAllocationTargets(),
+      ]);
+      if (loadVersion != _secondaryLoadVersion) return;
+
+      final stockTrades = results[0] as List<StockTrade>;
+      final stockPurchases = results[1] as List<StockPurchase>;
+      final annualReports = results[2] as List<PortfolioAnnualReport>;
+      final investmentPlanStatuses =
+          results[3] as List<InvestmentPlanMonthStatus>;
+      final allocationTargets = results[4] as List<PortfolioAllocationTarget>;
+
       _stockTrades
         ..clear()
         ..addAll(stockTrades)
@@ -161,17 +187,15 @@ class AccountProvider extends ChangeNotifier {
       }
 
       debugPrint(
-        'AccountProvider: Loaded ${_accounts.length} accounts, ${holdings.length} holdings, ${stockTrades.length} stock trades, ${annualReports.length} annual reports, ${investmentPlanStatuses.length} investment plan statuses, ${allocationTargets.length} allocation targets',
+        'AccountProvider: Loaded secondary portfolio data '
+        '(${stockTrades.length} trades, ${stockPurchases.length} purchases, '
+        '${annualReports.length} annual reports, '
+        '${investmentPlanStatuses.length} plan statuses, '
+        '${allocationTargets.length} allocation targets)',
       );
-
-      // ไม่ await: เรียก API ภายนอก (timeout 10s) ไม่ควรบล็อกการเปิดแอพ
-      if (refreshExchangeRate) unawaited(_refreshForeignExchangeRates());
-      unawaited(_migrateLegacyNetWorthFilter());
+      notifyListeners();
     } catch (e) {
-      debugPrint('AccountProvider: Init error: $e');
-      rethrow;
-    } finally {
-      _setLoading(false);
+      debugPrint('AccountProvider: Secondary portfolio load error: $e');
     }
   }
 
@@ -319,6 +343,7 @@ class AccountProvider extends ChangeNotifier {
     required bool completed,
     String? dcaMonth,
   }) async {
+    _secondaryLoadVersion++;
     final month = dcaMonth ?? currentInvestmentMonthKey();
     final previous = Map<String, InvestmentPlanMonthStatus>.from(
       _investmentPlanMonthStatuses[portfolioId] ?? {},
@@ -355,6 +380,7 @@ class AccountProvider extends ChangeNotifier {
   Future<void> upsertPortfolioAllocationTarget(
     PortfolioAllocationTarget target,
   ) async {
+    _secondaryLoadVersion++;
     final previous = List<PortfolioAllocationTarget>.from(
       _allocationTargets[target.portfolioId] ?? const [],
     );
@@ -422,6 +448,7 @@ class AccountProvider extends ChangeNotifier {
 
   Future<void> addPortfolioAnnualReport(PortfolioAnnualReport report) async {
     _validatePortfolioAnnualReport(report);
+    _secondaryLoadVersion++;
 
     await _db.insertPortfolioAnnualReport(report);
     _portfolioAnnualReports.add(report);
@@ -431,6 +458,7 @@ class AccountProvider extends ChangeNotifier {
 
   Future<void> updatePortfolioAnnualReport(PortfolioAnnualReport report) async {
     _validatePortfolioAnnualReport(report);
+    _secondaryLoadVersion++;
 
     await _db.updatePortfolioAnnualReport(report);
     final idx = _portfolioAnnualReports.indexWhere((r) => r.id == report.id);
@@ -442,6 +470,7 @@ class AccountProvider extends ChangeNotifier {
   }
 
   Future<void> deletePortfolioAnnualReport(String id) async {
+    _secondaryLoadVersion++;
     await _db.deletePortfolioAnnualReport(id);
     _portfolioAnnualReports.removeWhere((r) => r.id == id);
     notifyListeners();
@@ -1224,6 +1253,7 @@ class AccountProvider extends ChangeNotifier {
           100,
     );
 
+    _secondaryLoadVersion++;
     _accounts[accountIndex] = updatedAccount;
     if (isFullSell) {
       holdings.removeAt(holdingIndex);
@@ -1318,6 +1348,7 @@ class AccountProvider extends ChangeNotifier {
               (purchase.cashPaidUsd * 100).round()) /
           100,
     );
+    _secondaryLoadVersion++;
     _accounts[accountIndex] = updatedAccount;
     if (isNewHolding) {
       holdings.add(persistedHolding);
@@ -1352,6 +1383,7 @@ class AccountProvider extends ChangeNotifier {
   Future<void> updateStockPurchase(StockPurchase purchase) async {
     final index = _stockPurchases.indexWhere((item) => item.id == purchase.id);
     if (index == -1) return;
+    _secondaryLoadVersion++;
     final previous = _stockPurchases[index];
     _stockPurchases[index] = purchase;
     _sortStockPurchases();
@@ -1369,6 +1401,7 @@ class AccountProvider extends ChangeNotifier {
   Future<void> deleteStockPurchase(String id) async {
     final index = _stockPurchases.indexWhere((item) => item.id == id);
     if (index == -1) return;
+    _secondaryLoadVersion++;
     final purchase = _stockPurchases.removeAt(index);
     notifyListeners();
     try {
@@ -1405,6 +1438,7 @@ class AccountProvider extends ChangeNotifier {
   Future<void> addStockTrade(StockTrade trade) async {
     final normalized = _normalizeStockTrade(trade);
     _validateStockTrade(normalized);
+    _secondaryLoadVersion++;
 
     _stockTrades.add(normalized);
     _sortStockTrades();
@@ -1426,6 +1460,7 @@ class AccountProvider extends ChangeNotifier {
 
     final index = _stockTrades.indexWhere((trade) => trade.id == normalized.id);
     if (index == -1) return;
+    _secondaryLoadVersion++;
 
     final oldTrade = _stockTrades[index];
     _stockTrades[index] = normalized;
@@ -1453,6 +1488,7 @@ class AccountProvider extends ChangeNotifier {
   Future<void> deleteStockTrade(String id) async {
     final index = _stockTrades.indexWhere((trade) => trade.id == id);
     if (index == -1) return;
+    _secondaryLoadVersion++;
 
     final oldTrade = _stockTrades[index];
     _stockTrades.removeAt(index);

@@ -104,6 +104,7 @@ void main() async {
       SyncModule.recurring: recurringProvider.reload,
       SyncModule.cashFlow: cashFlowProvider.reload,
     },
+    priorityModules: ScreenModules.accounts,
   );
 
   try {
