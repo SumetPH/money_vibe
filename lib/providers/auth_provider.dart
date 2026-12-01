@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/google_auth_service.dart';
+import '../services/startup_cache_service.dart';
 import '../utils/web_redirect.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -117,7 +118,7 @@ class AuthProvider extends ChangeNotifier {
       returnToSettings =
           _user != null &&
           preferences.getString(_pendingGoogleLinkKey) == _user!.id;
-      if (_user != null) await _refreshAccount();
+      if (_user != null) Timer.run(_refreshAccount);
 
       // ฟังการเปลี่ยนแปลง auth state
       client.auth.onAuthStateChange.listen(
@@ -386,6 +387,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> signOut() async {
     _setLoading(true);
+    final previousUserId = _user?.id;
     try {
       final client = _safeClient;
       if (client != null) {
@@ -395,6 +397,9 @@ class AuthProvider extends ChangeNotifier {
       _hasPassword = false;
       _signInMethodsReady = false;
       await _clearGoogleSession();
+      if (previousUserId != null) {
+        await StartupCacheService.instance.clearUserCache(previousUserId);
+      }
       notifyListeners();
     } catch (e) {
       debugPrint('AuthProvider: sign out error: $e');
@@ -550,6 +555,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> deleteAccount() async {
     _setDeletingAccount(true);
     _clearError();
+    final previousUserId = _user?.id;
     try {
       final client = _safeClient;
       if (client == null) {
@@ -565,6 +571,9 @@ class AuthProvider extends ChangeNotifier {
       _hasPassword = false;
       _signInMethodsReady = false;
       await _clearGoogleSession();
+      if (previousUserId != null) {
+        await StartupCacheService.instance.clearUserCache(previousUserId);
+      }
       notifyListeners();
       return true;
     } catch (e) {

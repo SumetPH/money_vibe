@@ -599,5 +599,133 @@ void main() {
         await expectLater(initialization, throwsStateError);
       },
     );
+
+    test(
+      'cache hit marks priority modules ready immediately and skips loader when sync_logs matches',
+      () async {
+        final ts = DateTime.utc(2026, 12, 1, 4, 0);
+        final logsCompleter = Completer<Map<String, DateTime>>();
+        var accountsLoads = 0;
+        var transactionsLoads = 0;
+        var accountsRefreshes = 0;
+        var transactionsRefreshes = 0;
+        var budgetsLoads = 0;
+        final syncedCalls = <(SyncModule, DateTime)>[];
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () => logsCompleter.future,
+          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
+          hydrateCache: () async => {
+            SyncModule.accounts: ts,
+            SyncModule.transactions: ts,
+          },
+          onModuleSynced: (module, syncedAt) async {
+            syncedCalls.add((module, syncedAt));
+          },
+          loaders: {
+            SyncModule.accounts: () async => accountsLoads++,
+            SyncModule.transactions: () async => transactionsLoads++,
+            SyncModule.budgets: () async => budgetsLoads++,
+          },
+          refreshers: {
+            SyncModule.accounts: () async => accountsRefreshes++,
+            SyncModule.transactions: () async => transactionsRefreshes++,
+          },
+        );
+
+        final initFuture = provider.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          provider.readinessOf({SyncModule.accounts, SyncModule.transactions}),
+          DataReadiness.ready,
+        );
+        expect(accountsLoads, 0);
+        expect(transactionsLoads, 0);
+        expect(budgetsLoads, 1);
+
+        logsCompleter.complete({
+          'accounts': ts,
+          'transactions': ts,
+          'budgets': ts,
+        });
+        await initFuture;
+
+        expect(accountsRefreshes, 0);
+        expect(transactionsRefreshes, 0);
+        expect(syncedCalls, [(SyncModule.budgets, ts)]);
+      },
+    );
+
+    test(
+      'cache hit with newer remote sync_logs refreshes in background and invokes onModuleSynced',
+      () async {
+        final cachedTs = DateTime.utc(2026, 12, 1, 4, 0);
+        final newerTs = DateTime.utc(2026, 12, 1, 4, 5);
+        var accountsRefreshes = 0;
+        var transactionsRefreshes = 0;
+        final syncedCalls = <(SyncModule, DateTime)>[];
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => {
+            'accounts': newerTs,
+            'transactions': cachedTs,
+          },
+          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
+          hydrateCache: () async => {
+            SyncModule.accounts: cachedTs,
+            SyncModule.transactions: cachedTs,
+          },
+          onModuleSynced: (module, syncedAt) async {
+            syncedCalls.add((module, syncedAt));
+          },
+          loaders: {
+            SyncModule.accounts: () async {},
+            SyncModule.transactions: () async {},
+          },
+          refreshers: {
+            SyncModule.accounts: () async => accountsRefreshes++,
+            SyncModule.transactions: () async => transactionsRefreshes++,
+          },
+        );
+
+        await provider.initialize();
+
+        expect(accountsRefreshes, 1);
+        expect(transactionsRefreshes, 0);
+        expect(syncedCalls, [(SyncModule.accounts, newerTs)]);
+      },
+    );
+
+    test(
+      'failed getSyncLogs during background revalidation does not downgrade hydrated ready modules',
+      () async {
+        final cachedTs = DateTime.utc(2026, 12, 1, 4, 0);
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => throw StateError('offline'),
+          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
+          hydrateCache: () async => {
+            SyncModule.accounts: cachedTs,
+            SyncModule.transactions: cachedTs,
+          },
+          loaders: {
+            SyncModule.accounts: () async {},
+            SyncModule.transactions: () async {},
+          },
+          refreshers: const {},
+        );
+
+        await provider.initialize();
+
+        expect(
+          provider.readinessOf({SyncModule.accounts, SyncModule.transactions}),
+          DataReadiness.ready,
+        );
+      },
+    );
   });
 }

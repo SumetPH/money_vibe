@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 
 typedef SyncLogReader = Future<Map<String, DateTime>> Function();
 typedef SyncRefreshCallback = Future<void> Function();
+typedef SyncCacheHydrator = Future<Map<SyncModule, DateTime?>> Function();
+typedef SyncModuleSyncedCallback =
+    Future<void> Function(SyncModule module, DateTime syncedAt);
 
 enum SyncModule {
   accounts,
@@ -39,6 +42,8 @@ class SyncProvider extends ChangeNotifier {
   /// โหลดเฉพาะข้อมูลที่ Background Sync ต้องใช้
   final Map<SyncModule, SyncRefreshCallback> refreshers;
   final Set<SyncModule> priorityModules;
+  final SyncCacheHydrator? hydrateCache;
+  final SyncModuleSyncedCallback? onModuleSynced;
   final DateTime Function() _now;
   final Duration cooldown;
 
@@ -74,6 +79,8 @@ class SyncProvider extends ChangeNotifier {
     required this.loaders,
     required this.refreshers,
     this.priorityModules = const {},
+    this.hydrateCache,
+    this.onModuleSynced,
     DateTime Function()? now,
     this.cooldown = const Duration(seconds: 30),
   }) : _now = now ?? DateTime.now;
@@ -160,12 +167,18 @@ class SyncProvider extends ChangeNotifier {
     if (generation != _generation) return;
     final errors = await _loadModules(targets);
     if (generation != _generation) return;
+    final latestByTarget = <SyncModule, DateTime>{};
     for (final entry in logs.entries) {
       final target = entry.key.refreshTarget;
       if (targets.contains(target) && !errors.containsKey(target)) {
         _localTimestamps[entry.key] = entry.value;
+        final prev = latestByTarget[target];
+        if (prev == null || entry.value.isAfter(prev)) {
+          latestByTarget[target] = entry.value;
+        }
       }
     }
+    await _notifyModulesSynced(latestByTarget);
     _throwFirstError(errors);
   }
 
@@ -217,9 +230,8 @@ class SyncProvider extends ChangeNotifier {
           ..retainAll(allTargets);
     final remainingTargets = allTargets.difference(priorityTargets);
 
-    _markModulesLoading(allTargets);
-
     if (!isAuthenticated()) {
+      _markModulesLoading(allTargets);
       final errors = await _loadStagedModules(
         generation,
         priorityTargets: priorityTargets,
@@ -229,6 +241,45 @@ class SyncProvider extends ChangeNotifier {
       _throwFirstError(errors);
       return;
     }
+
+    final cachedTargets = <SyncModule>{};
+    if (hydrateCache != null) {
+      Map<SyncModule, DateTime?> hydrated = const {};
+      try {
+        hydrated = await hydrateCache!();
+      } catch (error) {
+        debugPrint('[SyncProvider] Cache hydration failed: $error');
+      }
+      if (generation != _generation) return;
+
+      var readinessChanged = false;
+      for (final entry in hydrated.entries) {
+        final target = entry.key.refreshTarget;
+        if (!allTargets.contains(target)) continue;
+        cachedTargets.add(target);
+        if (_readiness[target] != DataReadiness.ready) {
+          _readiness[target] = DataReadiness.ready;
+          readinessChanged = true;
+        }
+        final cachedTs = entry.value;
+        if (cachedTs != null) {
+          for (final module in SyncModule.values) {
+            if (module.refreshTarget == target) {
+              _localTimestamps[module] = cachedTs;
+            }
+          }
+        }
+      }
+      if (readinessChanged) {
+        notifyListeners();
+      }
+    }
+
+    final uncachedTargets = allTargets.difference(cachedTargets);
+    final priorityTargetsToLoad = priorityTargets.difference(cachedTargets);
+    final remainingTargetsToLoad = remainingTargets.difference(cachedTargets);
+
+    _markModulesLoading(uncachedTargets);
 
     // เริ่มอ่าน sync_logs (before) พร้อม Stage 1 เพื่อไม่ให้เสีย 1 round-trip ก่อนเริ่มโหลด
     // จับ error ไว้ล่วงหน้าเพื่อกัน unhandled async exception ระหว่างรอโหลด Stage 1/2
@@ -241,34 +292,64 @@ class SyncProvider extends ChangeNotifier {
 
     final errors = await _loadStagedModules(
       generation,
-      priorityTargets: priorityTargets,
-      remainingTargets: remainingTargets,
+      priorityTargets: priorityTargetsToLoad,
+      remainingTargets: remainingTargetsToLoad,
     );
     if (generation != _generation) return;
 
     final (before, beforeError) = await beforeFuture;
     if (generation != _generation) return;
     if (beforeError != null) {
-      Error.throwWithStackTrace(beforeError.$1, beforeError.$2);
+      if (cachedTargets.isEmpty) {
+        Error.throwWithStackTrace(beforeError.$1, beforeError.$2);
+      }
+      debugPrint(
+        '[SyncProvider] Background sync_logs check failed: ${beforeError.$1}',
+      );
+      return;
     }
 
-    final after = await _readRemoteLogs();
+    final after = uncachedTargets.isEmpty ? before! : await _readRemoteLogs();
     if (generation != _generation) return;
 
     // ตั้ง baseline เฉพาะ module ที่โหลดสำเร็จ module ที่ล้มเหลวรอ Manual Refresh
-    final loaded = {
+    // สำหรับ module จาก cache ใช้ timestamp จาก cache เป็น baseline เพื่อให้ _refreshChanged ตรวจส่วนต่าง
+    final loadedUncached = {
+      for (final module in SyncModule.values)
+        if (!cachedTargets.contains(module.refreshTarget) &&
+            _readiness[module.refreshTarget] == DataReadiness.ready)
+          module,
+    };
+    for (final entry in before!.entries) {
+      if (loadedUncached.contains(entry.key)) {
+        _localTimestamps[entry.key] = entry.value;
+      }
+    }
+    _hasBaseline = true;
+
+    final eligibleModules = {
       for (final module in SyncModule.values)
         if (_readiness[module.refreshTarget] == DataReadiness.ready) module,
     };
-    _localTimestamps
-      ..clear()
-      ..addEntries(before!.entries.where((e) => loaded.contains(e.key)));
-    _hasBaseline = true;
-    await _refreshChanged({
+    final refreshedTargets = await _refreshChanged({
       for (final entry in after.entries)
-        if (loaded.contains(entry.key)) entry.key: entry.value,
+        if (eligibleModules.contains(entry.key)) entry.key: entry.value,
     });
     if (generation != _generation) return;
+
+    final newlySyncedByTarget = <SyncModule, DateTime>{};
+    for (final entry in after.entries) {
+      final target = entry.key.refreshTarget;
+      if (loadedUncached.contains(entry.key) &&
+          !refreshedTargets.contains(target)) {
+        final prev = newlySyncedByTarget[target];
+        if (prev == null || entry.value.isAfter(prev)) {
+          newlySyncedByTarget[target] = entry.value;
+        }
+      }
+    }
+    await _notifyModulesSynced(newlySyncedByTarget);
+
     _lastCheckTime = _now();
     _throwFirstError(errors);
   }
@@ -371,9 +452,12 @@ class SyncProvider extends ChangeNotifier {
     return normalized;
   }
 
-  Future<void> _refreshChanged(Map<SyncModule, DateTime> remoteLogs) async {
+  Future<Set<SyncModule>> _refreshChanged(
+    Map<SyncModule, DateTime> remoteLogs,
+  ) async {
     final generation = _generation;
     final changedByTarget = <SyncModule, Map<SyncModule, DateTime>>{};
+    final refreshedTargets = <SyncModule>{};
 
     for (final entry in remoteLogs.entries) {
       final module = entry.key;
@@ -384,18 +468,48 @@ class SyncProvider extends ChangeNotifier {
     }
 
     for (final entry in changedByTarget.entries) {
-      if (generation != _generation) return;
+      if (generation != _generation) return refreshedTargets;
       final refresh = refreshers[entry.key];
       if (refresh == null) {
         debugPrint('[SyncProvider] No refresher for ${entry.key.name}');
         continue;
       }
       await refresh();
-      if (generation != _generation) return;
+      if (generation != _generation) return refreshedTargets;
       _localTimestamps.addAll(entry.value);
+      refreshedTargets.add(entry.key);
       if (_readiness[entry.key] != DataReadiness.ready) {
         _readiness[entry.key] = DataReadiness.ready;
         notifyListeners();
+      }
+      final latest = _latestTimestamp(entry.value.values);
+      if (latest != null) {
+        await _notifyModulesSynced({entry.key: latest});
+      }
+    }
+    return refreshedTargets;
+  }
+
+  DateTime? _latestTimestamp(Iterable<DateTime> timestamps) {
+    DateTime? latest;
+    for (final ts in timestamps) {
+      if (latest == null || ts.isAfter(latest)) {
+        latest = ts;
+      }
+    }
+    return latest;
+  }
+
+  Future<void> _notifyModulesSynced(Map<SyncModule, DateTime> synced) async {
+    final callback = onModuleSynced;
+    if (callback == null || synced.isEmpty) return;
+    for (final entry in synced.entries) {
+      try {
+        await callback(entry.key, entry.value);
+      } catch (error) {
+        debugPrint(
+          '[SyncProvider] Failed to persist sync timestamp for ${entry.key.name}: $error',
+        );
       }
     }
   }

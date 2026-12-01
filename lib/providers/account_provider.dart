@@ -6,6 +6,7 @@ import '../repositories/database_repository.dart';
 import '../services/database_manager.dart';
 import '../services/exchange_rate_service.dart';
 import '../services/legacy_net_worth_filter_store.dart';
+import '../services/startup_cache_service.dart';
 import '../models/account.dart';
 import '../models/stock_holding.dart';
 import '../models/stock_trade.dart';
@@ -15,8 +16,12 @@ import '../models/portfolio_annual_report.dart';
 import '../models/investment_plan.dart';
 
 class AccountProvider extends ChangeNotifier {
+  AccountProvider({StartupCacheService? cacheService})
+    : _cacheService = cacheService ?? StartupCacheService.instance;
+
   final _uuid = const Uuid();
   final DatabaseManager _dbManager = DatabaseManager();
+  final StartupCacheService _cacheService;
   final List<Account> _accounts = [];
   final Map<String, List<StockHolding>> _holdings =
       {}; // portfolioId → holdings
@@ -33,6 +38,8 @@ class AccountProvider extends ChangeNotifier {
   int _secondaryLoadVersion = 0;
   Future<void>? _activeLoad;
   Future<void>? _activeMarketDataUpdate;
+  DateTime? _cachedSyncedAt;
+  String? _hydratedUserId;
 
   bool get showHiddenAccounts => _showHiddenAccounts;
   bool get isLoading => _isLoading;
@@ -59,7 +66,7 @@ class AccountProvider extends ChangeNotifier {
 
   // ── Init ──────────────────────────────────────────────────────────────────
 
-  Future<void> init() => _load(refreshExchangeRate: true);
+  Future<void> init() => _load(refreshExchangeRate: false);
 
   Future<void> _load({required bool refreshExchangeRate}) async {
     final activeLoad = _activeLoad;
@@ -108,20 +115,7 @@ class AccountProvider extends ChangeNotifier {
       final accounts = results[0] as List<Account>;
       final holdings = results[1] as List<StockHolding>;
 
-      // Sort by sortOrder to ensure correct order
-      accounts.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-      _accounts.clear();
-      _accounts.addAll(accounts);
-      _holdings.clear();
-      for (final holding in holdings) {
-        _holdings.putIfAbsent(holding.portfolioId, () => []).add(holding);
-      }
-      // Sort holdings in each portfolio by sortOrder
-      for (final portfolioId in _holdings.keys) {
-        _holdings[portfolioId]!.sort(
-          (a, b) => a.sortOrder.compareTo(b.sortOrder),
-        );
-      }
+      _applyAccountsSnapshot(accounts, holdings);
 
       debugPrint(
         'AccountProvider: Loaded ${_accounts.length} accounts, ${holdings.length} holdings',
@@ -132,12 +126,75 @@ class AccountProvider extends ChangeNotifier {
       unawaited(_loadSecondaryPortfolioData(secondaryLoadVersion));
       if (refreshExchangeRate) unawaited(_refreshForeignExchangeRates());
       unawaited(_migrateLegacyNetWorthFilter());
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Init error: $e');
       rethrow;
     } finally {
       _setLoading(false);
     }
+  }
+
+  void _applyAccountsSnapshot(
+    List<Account> accounts,
+    List<StockHolding> holdings,
+  ) {
+    final sortedAccounts = List<Account>.of(accounts)
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    _accounts
+      ..clear()
+      ..addAll(sortedAccounts);
+    _holdings.clear();
+    for (final holding in holdings) {
+      _holdings.putIfAbsent(holding.portfolioId, () => []).add(holding);
+    }
+    for (final portfolioId in _holdings.keys) {
+      _holdings[portfolioId]!.sort(
+        (a, b) => a.sortOrder.compareTo(b.sortOrder),
+      );
+    }
+  }
+
+  Future<({bool hit, DateTime? syncedAt})> hydrateFromCache(
+    String userId,
+  ) async {
+    final snapshot = await _cacheService.readAccounts(userId);
+    if (snapshot == null) return (hit: false, syncedAt: null);
+    if (_activeLoad != null) return (hit: false, syncedAt: null);
+    final currentUserId = _dbManager.repositoryOrNull?.currentUserId;
+    if (currentUserId != null && currentUserId != userId) {
+      return (hit: false, syncedAt: null);
+    }
+
+    _applyAccountsSnapshot(snapshot.accounts, snapshot.holdings);
+    _cachedSyncedAt = snapshot.syncedAt;
+    _hydratedUserId = userId;
+    notifyListeners();
+
+    final secondaryLoadVersion = ++_secondaryLoadVersion;
+    unawaited(_loadSecondaryPortfolioData(secondaryLoadVersion));
+    return (hit: true, syncedAt: snapshot.syncedAt);
+  }
+
+  Future<void> persistCache({DateTime? syncedAt}) async {
+    if (syncedAt != null) {
+      _cachedSyncedAt = syncedAt;
+    }
+    final userId =
+        _dbManager.repositoryOrNull?.currentUserId ?? _hydratedUserId;
+    if (userId == null || userId.isEmpty) return;
+
+    final allHoldings = [for (final list in _holdings.values) ...list];
+    await _cacheService.writeAccounts(
+      userId: userId,
+      accounts: List<Account>.of(_accounts),
+      holdings: allHoldings,
+      syncedAt: _cachedSyncedAt,
+    );
+  }
+
+  void _scheduleCachePersist() {
+    unawaited(persistCache());
   }
 
   Future<void> _loadSecondaryPortfolioData(int loadVersion) async {
@@ -212,15 +269,19 @@ class AccountProvider extends ChangeNotifier {
 
   /// Fetch rate เทียบ THB และ update ทุกบัญชีสกุลต่างประเทศที่ autoUpdateRate == true
   /// ดึงครั้งเดียวต่อสกุล แม้มีหลายบัญชีสกุลเดียวกัน
-  Future<void> _refreshForeignExchangeRates() async {
+  Future<bool> refreshForeignExchangeRates() => _refreshForeignExchangeRates();
+
+  Future<bool> _refreshForeignExchangeRates() async {
     final currencies = _accounts
         .where((a) => a.isForeignCurrency && a.autoUpdateRate)
         .map((a) => a.currency)
         .toSet();
-    await Future.wait(currencies.map(_refreshExchangeRateFor));
+    if (currencies.isEmpty) return false;
+    final results = await Future.wait(currencies.map(_refreshExchangeRateFor));
+    return results.any((updated) => updated);
   }
 
-  Future<void> _refreshExchangeRateFor(String currency) async {
+  Future<bool> _refreshExchangeRateFor(String currency) async {
     try {
       final rate = await const ExchangeRateService().fetchRateToThb(currency);
       debugPrint('AccountProvider: $currency/THB rate fetched: $rate');
@@ -228,7 +289,7 @@ class AccountProvider extends ChangeNotifier {
       final targets = _accounts
           .where((a) => a.currency == currency && a.autoUpdateRate)
           .toList();
-      if (targets.isEmpty) return;
+      if (targets.isEmpty) return false;
 
       // กรองเฉพาะบัญชีที่เรทเปลี่ยนจริง เพื่อไม่ให้ UI กระตุก และลด write ไป DB ซ้ำซ้อน
       final changedTargets = targets
@@ -238,7 +299,7 @@ class AccountProvider extends ChangeNotifier {
         debugPrint(
           'AccountProvider: $currency/THB rate unchanged ($rate), skipping update.',
         );
-        return;
+        return false;
       }
 
       for (final acc in changedTargets) {
@@ -253,9 +314,12 @@ class AccountProvider extends ChangeNotifier {
           (acc) => _db.updateAccountExchangeRate(acc.id, exchangeRate: rate),
         ),
       );
+      _scheduleCachePersist();
+      return true;
     } catch (e) {
       // Silently fail — ใช้ rate เก่าต่อไป (offline-safe)
       debugPrint('AccountProvider: Failed to fetch $currency/THB rate: $e');
+      return false;
     }
   }
 
@@ -662,6 +726,7 @@ class AccountProvider extends ChangeNotifier {
           isExcluded: false,
         ),
       ]);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error saving net worth filter: $e');
       _accounts
@@ -717,6 +782,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.insertAccount(updated);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error adding account: $e');
       _accounts.removeWhere((a) => a.id == updated.id);
@@ -744,6 +810,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.updateAccount(updated);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error updating account: $e');
       _accounts[idx] = oldAccount;
@@ -767,6 +834,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.updateAccountCashBalance(id, cashBalance);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error updating account cash balance: $e');
       _accounts[idx] = oldAccount;
@@ -797,6 +865,7 @@ class AccountProvider extends ChangeNotifier {
         exchangeRate: exchangeRate,
         autoUpdateRate: autoUpdateRate,
       );
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error updating account exchange rate: $e');
       _accounts[idx] = oldAccount;
@@ -819,6 +888,7 @@ class AccountProvider extends ChangeNotifier {
     try {
       await _db.deleteAccount(id);
       await _db.deleteHoldingsByPortfolio(id);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error deleting account: $e');
       _accounts.insert(idx, oldAccount);
@@ -843,6 +913,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.updateAccountSortOrders(_accounts);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error reordering accounts: $e');
       // Note: Full rollback is complex, just reload on error
@@ -943,6 +1014,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.updateAccountSortOrders(_accounts);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error reordering account groups: $e');
       await reload();
@@ -965,6 +1037,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.insertHolding(updated);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error adding holding: $e');
       _holdings[holding.portfolioId]?.removeWhere((h) => h.id == updated.id);
@@ -988,6 +1061,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.updateHolding(updated);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error updating holding: $e');
       list[idx] = oldHolding;
@@ -1018,6 +1092,7 @@ class AccountProvider extends ChangeNotifier {
         }),
       ),
     );
+    _scheduleCachePersist();
   }
 
   Future<void> updateHoldingsMarketDataBatch(List<StockHolding> holdings) =>
@@ -1116,6 +1191,7 @@ class AccountProvider extends ChangeNotifier {
         }),
       ),
     ]);
+    _scheduleCachePersist();
   }
 
   bool _hasSameSellPlanBasis(StockHolding a, StockHolding b) {
@@ -1140,6 +1216,7 @@ class AccountProvider extends ChangeNotifier {
 
     try {
       await _db.deleteHolding(id);
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error deleting holding: $e');
       list.insert(idx, oldHolding);
@@ -1286,6 +1363,7 @@ class AccountProvider extends ChangeNotifier {
       } else {
         await _db.updateHolding(holdings[holdingIndex]);
       }
+      _scheduleCachePersist();
       return trade;
     } catch (e) {
       debugPrint('AccountProvider: Error selling holding: $e');
@@ -1367,6 +1445,7 @@ class AccountProvider extends ChangeNotifier {
       } else {
         await _db.updateHolding(persistedHolding);
       }
+      _scheduleCachePersist();
     } catch (e) {
       _accounts[accountIndex] = oldAccount;
       if (isNewHolding) {
@@ -1658,6 +1737,7 @@ class AccountProvider extends ChangeNotifier {
       for (var i = 0; i < holdings.length; i++) {
         await _db.updateHoldingSortOrder(holdings[i].id, holdings[i].sortOrder);
       }
+      _scheduleCachePersist();
     } catch (e) {
       debugPrint('AccountProvider: Error reordering holdings: $e');
       await reload();
