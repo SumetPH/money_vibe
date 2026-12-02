@@ -11,6 +11,7 @@ import '../../models/stock_purchase.dart';
 import '../../providers/account_provider.dart';
 import '../../providers/transaction_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/portfolio_quote_cache.dart';
 import '../../services/stock_logo_storage_service.dart';
 import '../../services/stock_price_service.dart';
 import '../../theme/app_colors.dart';
@@ -60,10 +61,18 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _quotes = PortfolioQuoteCache.readMemory(widget.account.id);
+    _loadCachedQuotes();
     _loadGroupOrder();
     _priceService = _buildPriceService();
     _logoStorageService = StockLogoStorageService();
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshPrices());
+  }
+
+  Future<void> _loadCachedQuotes() async {
+    final cached = await PortfolioQuoteCache.load(widget.account.id);
+    if (!mounted || cached.isEmpty || _quotes.isNotEmpty) return;
+    setState(() => _quotes = cached);
   }
 
   Future<void> _loadGroupOrder() async {
@@ -119,10 +128,7 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
   Future<void> _refreshPrices() async {
     if (_isRefreshing) return;
     final provider = context.read<AccountProvider>();
-    setState(() {
-      _isRefreshing = true;
-      _quotes = {};
-    });
+    setState(() => _isRefreshing = true);
     try {
       await provider.reloadPersistedData();
       if (!mounted) return;
@@ -207,12 +213,16 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
           updatedHoldings.add(updatedHolding);
         }
       }
-      await provider.updatePortfolioMarketData(
+      final updateFuture = provider.updatePortfolioMarketData(
         portfolioId: acc.id,
         holdings: updatedHoldings,
         exchangeRate: hasCompletePriceSnapshot ? rate : null,
       );
-      if (mounted && hasCompletePriceSnapshot) setState(() => _quotes = quotes);
+      if (mounted && hasCompletePriceSnapshot) {
+        setState(() => _quotes = quotes);
+        unawaited(PortfolioQuoteCache.save(acc.id, quotes));
+      }
+      await updateFuture;
       final warningMessages = <String>[];
       if (acc.isUsPortfolio && !_priceService.canFetchPrices) {
         warningMessages.add('ใส่ Finnhub API key เพื่ออัปเดตราคาอัตโนมัติ');

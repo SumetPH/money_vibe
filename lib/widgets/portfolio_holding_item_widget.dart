@@ -125,7 +125,7 @@ class _PortfolioHoldingItemWidgetState extends State<PortfolioHoldingItemWidget>
                           badge: _buildSellPlanBadgeWidget(),
                         ),
                         const SizedBox(width: 12),
-                        // Ticker + allocation
+                        // Ticker + % วันนี้
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,15 +138,28 @@ class _PortfolioHoldingItemWidgetState extends State<PortfolioHoldingItemWidget>
                                   color: textPrimaryColor,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${allocationPct.toStringAsFixed(2)}%',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: textSecondaryColor,
+                              if (priceChangePercent != null) ...[
+                                const SizedBox(height: 4),
+                                Tooltip(
+                                  message: 'เปลี่ยนแปลงเทียบราคาปิดครั้งก่อน',
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: _buildDailyChangeBadge(
+                                      priceChangePercent > 0
+                                          ? '▲ +${priceChangePercent.toStringAsFixed(2)}%'
+                                          : priceChangePercent < 0
+                                          ? '▼ ${priceChangePercent.toStringAsFixed(2)}%'
+                                          : '0.00%',
+                                      priceChangePercent == 0
+                                          ? textSecondaryColor
+                                          : priceChangePercent > 0
+                                          ? incomeColor
+                                          : expenseColor,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
@@ -273,27 +286,25 @@ class _PortfolioHoldingItemWidgetState extends State<PortfolioHoldingItemWidget>
                       child: _DetailCell(
                         label: 'ราคาปัจจุบัน',
                         value: widget.holding.priceUsd.toStringAsFixed(2),
-                        trailing: priceChangePercent == null
-                            ? null
-                            : Tooltip(
-                                message: 'เปลี่ยนแปลงเทียบราคาปิดครั้งก่อน',
-                                child: Text(
-                                  '(${priceChangePercent > 0 ? '+' : ''}${priceChangePercent.toStringAsFixed(2)}%)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: priceChangePercent == 0
-                                        ? textSecondaryColor
-                                        : priceChangePercent > 0
-                                        ? incomeColor
-                                        : expenseColor,
-                                  ),
-                                ),
-                              ),
                         textPrimaryColor: textPrimaryColor,
                         textSecondaryColor: textSecondaryColor,
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _DetailCell(
+                        label: 'สัดส่วนในกลุ่ม',
+                        value: '${allocationPct.toStringAsFixed(2)}%',
+                        textPrimaryColor: textPrimaryColor,
+                        textSecondaryColor: textSecondaryColor,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(child: SizedBox()),
                   ],
                 ),
                 if (sellPlanStatus != null) ...[
@@ -340,6 +351,24 @@ class _PortfolioHoldingItemWidgetState extends State<PortfolioHoldingItemWidget>
           sizeCurve: Curves.easeInOut,
         ),
       ],
+    );
+  }
+
+  Widget _buildDailyChangeBadge(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(AppRadii.badge),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
     );
   }
 
@@ -849,14 +878,12 @@ class _PortfolioHoldingItemWidgetState extends State<PortfolioHoldingItemWidget>
 class _DetailCell extends StatelessWidget {
   final String label;
   final String value;
-  final Widget? trailing;
   final Color textPrimaryColor;
   final Color textSecondaryColor;
 
   const _DetailCell({
     required this.label,
     required this.value,
-    this.trailing,
     required this.textPrimaryColor,
     required this.textSecondaryColor,
   });
@@ -875,20 +902,13 @@ class _DetailCell extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Wrap(
-          spacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 14,
-                color: textPrimaryColor,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            ?trailing,
-          ],
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 14,
+            color: textPrimaryColor,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ],
     );

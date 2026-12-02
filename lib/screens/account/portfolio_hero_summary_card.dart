@@ -81,7 +81,7 @@ class PortfolioHeroSummaryCard extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: account.color.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppRadii.large),
                   ),
                   child: Center(
                     child: AccountIconWidget(
@@ -294,7 +294,7 @@ class PortfolioHeroSummaryCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: (pnl >= 0 ? incomeColor : expenseColor)
                               .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(AppRadii.badge),
                         ),
                         child: Text(
                           '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
@@ -327,7 +327,7 @@ class PortfolioHeroSummaryCard extends StatelessWidget {
                     height: 32,
                     decoration: BoxDecoration(
                       color: incomeColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(AppRadii.medium),
                     ),
                     child: Icon(
                       Icons.account_balance_wallet_rounded,

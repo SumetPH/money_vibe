@@ -31,4 +31,25 @@ class StockQuote {
           : null,
     );
   }
+
+  bool matchesHoldingPrice(double holdingPriceUsd) =>
+      (price - holdingPriceUsd).abs() < 0.0001;
+
+  Map<String, dynamic> toCacheMap() => {
+    'price': price,
+    if (changePercent != null) 'changePercent': changePercent,
+  };
+
+  static StockQuote? fromCacheMap(dynamic raw) {
+    if (raw is! Map) return null;
+    final rawPrice = raw['price'];
+    if (rawPrice is! num || !rawPrice.isFinite || rawPrice <= 0) return null;
+    final rawChange = raw['changePercent'];
+    return StockQuote(
+      price: rawPrice.toDouble(),
+      changePercent: rawChange is num && rawChange.isFinite
+          ? rawChange.toDouble()
+          : null,
+    );
+  }
 }

@@ -118,7 +118,7 @@ class PortfolioGroupSection extends StatelessWidget {
                         height: 28,
                         decoration: BoxDecoration(
                           color: incomeColor.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(7),
+                          borderRadius: BorderRadius.circular(AppRadii.medium),
                         ),
                         child: Icon(
                           Icons.folder_special_rounded,
@@ -228,7 +228,9 @@ class PortfolioGroupSection extends StatelessWidget {
                                               ? incomeColor
                                               : expenseColor)
                                           .withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(4),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.badge,
+                                  ),
                                 ),
                                 child: Text(
                                   '${groupPnlPct >= 0 ? '+' : ''}${groupPnlPct.toStringAsFixed(2)}%',
@@ -350,8 +352,9 @@ class PortfolioGroupSection extends StatelessWidget {
                       ),
                     PortfolioHoldingItemWidget(
                       holding: h,
-                      priceChangePercent: quote?.price == h.priceUsd
-                          ? quote?.changePercent
+                      priceChangePercent:
+                          quote != null && quote.matchesHoldingPrice(h.priceUsd)
+                          ? quote.changePercent
                           : null,
                       exchangeRate: acc.exchangeRate,
                       currencyCode: acc.currencyCodeLabel,
