@@ -1,8 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide Category;
 
 import '../models/account.dart';
+import '../models/budget.dart';
+import '../models/category.dart';
 import '../models/stock_holding.dart';
 import '../models/transaction.dart';
 import 'startup_cache_storage.dart';
@@ -32,12 +34,31 @@ class CachedTransactionsSnapshot {
   });
 }
 
-/// Service สำหรับเก็บ JSON snapshot ของข้อมูลหลัก (accounts, holdings, transactions)
-/// แบบไม่ใช่ SQLite เพื่อเปิดแอปแล้วแสดงข้อมูลได้ทันทีระหว่างรอ sync เบื้องหลัง
+class CachedCategoriesSnapshot {
+  final List<Category> categories;
+  final DateTime? syncedAt;
+
+  const CachedCategoriesSnapshot({
+    required this.categories,
+    required this.syncedAt,
+  });
+}
+
+class CachedBudgetsSnapshot {
+  final List<Budget> budgets;
+  final DateTime? syncedAt;
+
+  const CachedBudgetsSnapshot({required this.budgets, required this.syncedAt});
+}
+
+/// Service สำหรับเก็บ JSON snapshot ของข้อมูลหลัก (accounts, holdings, transactions,
+/// categories, budgets) แบบไม่ใช่ SQLite เพื่อเปิดแอปแล้วแสดงข้อมูลได้ทันทีระหว่างรอ sync เบื้องหลัง
 class StartupCacheService {
   static const int schemaVersion = 1;
   static const _accountsFileName = 'accounts.json';
   static const _transactionsFileName = 'transactions.json';
+  static const _categoriesFileName = 'categories.json';
+  static const _budgetsFileName = 'budgets.json';
 
   static final StartupCacheService instance = StartupCacheService();
 
@@ -46,51 +67,29 @@ class StartupCacheService {
   StartupCacheService({StartupCacheStorage? storage})
     : _storage = storage ?? storage_factory.createStartupCacheStorage();
 
-  Future<CachedAccountsSnapshot?> readAccounts(String userId) async {
-    if (userId.isEmpty) return null;
-    try {
-      final raw = await _storage.readText(userId, _accountsFileName);
-      if (raw == null || raw.isEmpty) return null;
-
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('Invalid accounts cache root');
-      }
-      if (decoded['version'] != schemaVersion || decoded['userId'] != userId) {
-        await _storage.deleteFile(userId, _accountsFileName);
-        return null;
-      }
-
-      final rawAccounts = decoded['accounts'];
-      final rawHoldings = decoded['holdings'];
-      if (rawAccounts is! List || rawHoldings is! List) {
-        throw const FormatException('Invalid accounts cache collections');
-      }
-
-      final accounts = rawAccounts
-          .map(
-            (item) => Account.fromMap(Map<String, dynamic>.from(item as Map)),
-          )
-          .toList();
-      final holdings = rawHoldings
-          .map(
-            (item) =>
-                StockHolding.fromMap(Map<String, dynamic>.from(item as Map)),
-          )
-          .toList();
-      final syncedAtRaw = decoded['syncedAt'] as String?;
-      final syncedAt = syncedAtRaw == null ? null : DateTime.parse(syncedAtRaw);
-
-      return CachedAccountsSnapshot(
-        accounts: accounts,
-        holdings: holdings,
-        syncedAt: syncedAt,
-      );
-    } catch (e) {
-      debugPrint('[StartupCacheService] Failed to read accounts cache: $e');
-      await _safeDeleteFile(userId, _accountsFileName);
-      return null;
-    }
+  Future<CachedAccountsSnapshot?> readAccounts(String userId) {
+    return _readSnapshot(
+      userId: userId,
+      fileName: _accountsFileName,
+      label: 'accounts',
+      parse: (decoded, syncedAt) {
+        final accounts = _decodeList(
+          decoded['accounts'],
+          Account.fromMap,
+          'Invalid accounts cache collections',
+        );
+        final holdings = _decodeList(
+          decoded['holdings'],
+          StockHolding.fromMap,
+          'Invalid accounts cache collections',
+        );
+        return CachedAccountsSnapshot(
+          accounts: accounts,
+          holdings: holdings,
+          syncedAt: syncedAt,
+        );
+      },
+    );
   }
 
   Future<void> writeAccounts({
@@ -98,20 +97,17 @@ class StartupCacheService {
     required List<Account> accounts,
     required List<StockHolding> holdings,
     DateTime? syncedAt,
-  }) async {
-    if (userId.isEmpty) return;
-    try {
-      final payload = <String, dynamic>{
-        'version': schemaVersion,
-        'userId': userId,
-        'syncedAt': syncedAt?.toIso8601String(),
+  }) {
+    return _writePayload(
+      userId: userId,
+      fileName: _accountsFileName,
+      label: 'accounts',
+      syncedAt: syncedAt,
+      fields: {
         'accounts': accounts.map((a) => a.toMap()).toList(),
         'holdings': holdings.map((h) => h.toMap()).toList(),
-      };
-      await _storage.writeText(userId, _accountsFileName, jsonEncode(payload));
-    } catch (e) {
-      debugPrint('[StartupCacheService] Failed to write accounts cache: $e');
-    }
+      },
+    );
   }
 
   Future<CachedTransactionsSnapshot?> readTransactions(String userId) async {
@@ -155,6 +151,133 @@ class StartupCacheService {
       debugPrint(
         '[StartupCacheService] Failed to write transactions cache: $e',
       );
+    }
+  }
+
+  Future<CachedCategoriesSnapshot?> readCategories(String userId) {
+    return _readSnapshot(
+      userId: userId,
+      fileName: _categoriesFileName,
+      label: 'categories',
+      parse: (decoded, syncedAt) {
+        final categories = _decodeList(
+          decoded['categories'],
+          Category.fromMap,
+          'Invalid categories cache collection',
+        );
+        return CachedCategoriesSnapshot(
+          categories: categories,
+          syncedAt: syncedAt,
+        );
+      },
+    );
+  }
+
+  Future<void> writeCategories({
+    required String userId,
+    required List<Category> categories,
+    DateTime? syncedAt,
+  }) {
+    return _writePayload(
+      userId: userId,
+      fileName: _categoriesFileName,
+      label: 'categories',
+      syncedAt: syncedAt,
+      fields: {'categories': categories.map((c) => c.toMap()).toList()},
+    );
+  }
+
+  Future<CachedBudgetsSnapshot?> readBudgets(String userId) {
+    return _readSnapshot(
+      userId: userId,
+      fileName: _budgetsFileName,
+      label: 'budgets',
+      parse: (decoded, syncedAt) {
+        final budgets = _decodeList(
+          decoded['budgets'],
+          Budget.fromMap,
+          'Invalid budgets cache collection',
+        );
+        return CachedBudgetsSnapshot(budgets: budgets, syncedAt: syncedAt);
+      },
+    );
+  }
+
+  Future<void> writeBudgets({
+    required String userId,
+    required List<Budget> budgets,
+    DateTime? syncedAt,
+  }) {
+    return _writePayload(
+      userId: userId,
+      fileName: _budgetsFileName,
+      label: 'budgets',
+      syncedAt: syncedAt,
+      fields: {'budgets': budgets.map((b) => b.toMap()).toList()},
+    );
+  }
+
+  Future<T?> _readSnapshot<T>({
+    required String userId,
+    required String fileName,
+    required String label,
+    required T Function(Map<String, dynamic> decoded, DateTime? syncedAt) parse,
+  }) async {
+    if (userId.isEmpty) return null;
+    try {
+      final raw = await _storage.readText(userId, fileName);
+      if (raw == null || raw.isEmpty) return null;
+
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        throw FormatException('Invalid $label cache root');
+      }
+      if (decoded['version'] != schemaVersion || decoded['userId'] != userId) {
+        await _storage.deleteFile(userId, fileName);
+        return null;
+      }
+
+      final syncedAtRaw = decoded['syncedAt'] as String?;
+      final syncedAt = syncedAtRaw == null ? null : DateTime.parse(syncedAtRaw);
+      return parse(decoded, syncedAt);
+    } catch (e) {
+      debugPrint('[StartupCacheService] Failed to read $label cache: $e');
+      await _safeDeleteFile(userId, fileName);
+      return null;
+    }
+  }
+
+  List<T> _decodeList<T>(
+    Object? rawList,
+    T Function(Map<String, dynamic>) fromMap,
+    String errorMessage,
+  ) {
+    if (rawList is! List) {
+      throw FormatException(errorMessage);
+    }
+    return rawList
+        .map((item) => fromMap(Map<String, dynamic>.from(item as Map)))
+        .toList();
+  }
+
+  Future<void> _writePayload({
+    required String userId,
+    required String fileName,
+    required String label,
+    required DateTime? syncedAt,
+    required Map<String, dynamic> fields,
+  }) async {
+    if (userId.isEmpty) return;
+    try {
+      final payload = <String, dynamic>{
+        'version': schemaVersion,
+        'userId': userId,
+        'syncedAt': syncedAt?.toIso8601String(),
+        ...fields,
+      };
+      await _storage.writeText(userId, fileName, jsonEncode(payload));
+    } catch (e) {
+      debugPrint('[StartupCacheService] Failed to write $label cache: $e');
     }
   }
 

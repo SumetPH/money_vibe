@@ -105,19 +105,23 @@ void main() async {
       SyncModule.recurring: recurringProvider.reload,
       SyncModule.cashFlow: cashFlowProvider.reload,
     },
-    priorityModules: ScreenModules.accounts,
+    priorityModules: ScreenModules.primaryTabs,
     hydrateCache: () async {
       final userId = authProvider.userId;
       if (userId == null || userId.isEmpty) return const {};
       final results = await Future.wait([
         accountProvider.hydrateFromCache(userId),
         transactionProvider.hydrateFromCache(userId),
+        categoryProvider.hydrateFromCache(userId),
+        budgetProvider.hydrateFromCache(userId),
       ]);
       final hydrated = <SyncModule, DateTime?>{};
       if (results[0].hit) hydrated[SyncModule.accounts] = results[0].syncedAt;
       if (results[1].hit) {
         hydrated[SyncModule.transactions] = results[1].syncedAt;
       }
+      if (results[2].hit) hydrated[SyncModule.categories] = results[2].syncedAt;
+      if (results[3].hit) hydrated[SyncModule.budgets] = results[3].syncedAt;
       return hydrated;
     },
     onModuleSynced: (module, syncedAt) async {
@@ -130,7 +134,11 @@ void main() async {
           await transactionProvider.persistCache(syncedAt: syncedAt);
           break;
         case SyncModule.categories:
+          await categoryProvider.persistCache(syncedAt: syncedAt);
+          break;
         case SyncModule.budgets:
+          await budgetProvider.persistCache(syncedAt: syncedAt);
+          break;
         case SyncModule.recurring:
         case SyncModule.cashFlow:
           break;

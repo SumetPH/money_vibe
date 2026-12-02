@@ -727,5 +727,159 @@ void main() {
         );
       },
     );
+
+    test(
+      'primaryTabs cache hit marks all 4 main tabs ready immediately and refreshes only newer remote modules',
+      () async {
+        final cachedTs = DateTime.utc(2026, 12, 1, 4, 0);
+        final newerTs = DateTime.utc(2026, 12, 1, 4, 5);
+        final logsCompleter = Completer<Map<String, DateTime>>();
+        final loads = <SyncModule, int>{};
+        final refreshes = <SyncModule, int>{};
+        final syncedCalls = <(SyncModule, DateTime)>[];
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () => logsCompleter.future,
+          priorityModules: ScreenModules.primaryTabs,
+          hydrateCache: () async => {
+            SyncModule.accounts: cachedTs,
+            SyncModule.transactions: cachedTs,
+            SyncModule.categories: cachedTs,
+            SyncModule.budgets: cachedTs,
+          },
+          onModuleSynced: (module, syncedAt) async {
+            syncedCalls.add((module, syncedAt));
+          },
+          loaders: {
+            SyncModule.accounts: () async => loads[SyncModule.accounts] =
+                (loads[SyncModule.accounts] ?? 0) + 1,
+            SyncModule.transactions: () async =>
+                loads[SyncModule.transactions] =
+                    (loads[SyncModule.transactions] ?? 0) + 1,
+            SyncModule.categories: () async => loads[SyncModule.categories] =
+                (loads[SyncModule.categories] ?? 0) + 1,
+            SyncModule.budgets: () async => loads[SyncModule.budgets] =
+                (loads[SyncModule.budgets] ?? 0) + 1,
+            SyncModule.recurring: () async => loads[SyncModule.recurring] =
+                (loads[SyncModule.recurring] ?? 0) + 1,
+            SyncModule.cashFlow: () async => loads[SyncModule.cashFlow] =
+                (loads[SyncModule.cashFlow] ?? 0) + 1,
+          },
+          refreshers: {
+            SyncModule.accounts: () async => refreshes[SyncModule.accounts] =
+                (refreshes[SyncModule.accounts] ?? 0) + 1,
+            SyncModule.transactions: () async =>
+                refreshes[SyncModule.transactions] =
+                    (refreshes[SyncModule.transactions] ?? 0) + 1,
+            SyncModule.categories: () async =>
+                refreshes[SyncModule.categories] =
+                    (refreshes[SyncModule.categories] ?? 0) + 1,
+            SyncModule.budgets: () async => refreshes[SyncModule.budgets] =
+                (refreshes[SyncModule.budgets] ?? 0) + 1,
+          },
+        );
+
+        final initFuture = provider.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          provider.readinessOf(ScreenModules.accounts),
+          DataReadiness.ready,
+        );
+        expect(
+          provider.readinessOf(ScreenModules.budgets),
+          DataReadiness.ready,
+        );
+        expect(
+          provider.readinessOf(ScreenModules.transactions),
+          DataReadiness.ready,
+        );
+        expect(
+          provider.readinessOf(ScreenModules.statistics),
+          DataReadiness.ready,
+        );
+        expect(loads[SyncModule.accounts], isNull);
+        expect(loads[SyncModule.transactions], isNull);
+        expect(loads[SyncModule.categories], isNull);
+        expect(loads[SyncModule.budgets], isNull);
+        expect(loads[SyncModule.recurring], 1);
+        expect(loads[SyncModule.cashFlow], 1);
+
+        logsCompleter.complete({
+          'accounts': cachedTs,
+          'transactions': cachedTs,
+          'categories': cachedTs,
+          'budgets': newerTs,
+          'recurring': cachedTs,
+          'cash_flow': cachedTs,
+        });
+        await initFuture;
+
+        expect(refreshes[SyncModule.accounts], isNull);
+        expect(refreshes[SyncModule.transactions], isNull);
+        expect(refreshes[SyncModule.categories], isNull);
+        expect(refreshes[SyncModule.budgets], 1);
+        expect(
+          syncedCalls,
+          containsAll([
+            (SyncModule.recurring, cachedTs),
+            (SyncModule.cashFlow, cachedTs),
+            (SyncModule.budgets, newerTs),
+          ]),
+        );
+      },
+    );
+
+    test(
+      'primaryTabs loads all 4 primary modules in Stage 1 before recurring and cashFlow on cache miss',
+      () async {
+        final stage1 = Completer<void>();
+        final started = <SyncModule>[];
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => {},
+          priorityModules: ScreenModules.primaryTabs,
+          loaders: {
+            SyncModule.accounts: () {
+              started.add(SyncModule.accounts);
+              return stage1.future;
+            },
+            SyncModule.transactions: () async =>
+                started.add(SyncModule.transactions),
+            SyncModule.categories: () async =>
+                started.add(SyncModule.categories),
+            SyncModule.budgets: () async => started.add(SyncModule.budgets),
+            SyncModule.recurring: () async => started.add(SyncModule.recurring),
+            SyncModule.cashFlow: () async => started.add(SyncModule.cashFlow),
+          },
+          refreshers: const {},
+        );
+
+        final initFuture = provider.initialize();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          started,
+          containsAll([
+            SyncModule.accounts,
+            SyncModule.transactions,
+            SyncModule.categories,
+            SyncModule.budgets,
+          ]),
+        );
+        expect(started, isNot(contains(SyncModule.recurring)));
+        expect(started, isNot(contains(SyncModule.cashFlow)));
+
+        stage1.complete();
+        await initFuture;
+
+        expect(
+          started,
+          containsAll([SyncModule.recurring, SyncModule.cashFlow]),
+        );
+      },
+    );
   });
 }

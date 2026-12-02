@@ -542,6 +542,12 @@ class SyncProvider extends ChangeNotifier {
 
 /// ชุด module ที่แต่ละหน้าอ่าน ใช้ร่วมกันทั้ง skeleton, error state และ Manual Refresh
 abstract final class ScreenModules {
+  static const primaryTabs = {
+    SyncModule.accounts,
+    SyncModule.transactions,
+    SyncModule.categories,
+    SyncModule.budgets,
+  };
   static const accounts = {SyncModule.accounts, SyncModule.transactions};
   static const budgets = {
     SyncModule.budgets,

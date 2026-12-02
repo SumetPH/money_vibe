@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_vibe/models/account.dart';
+import 'package:money_vibe/models/budget.dart';
+import 'package:money_vibe/models/category.dart';
 import 'package:money_vibe/models/stock_holding.dart';
 import 'package:money_vibe/models/transaction.dart';
 import 'package:money_vibe/services/startup_cache_service.dart';
@@ -115,6 +117,76 @@ void main() {
     );
   });
 
+  test('round-trips categories with syncedAt', () async {
+    final syncedAt = DateTime.utc(2026, 12, 1, 6, 0, 0);
+    final category = Category(
+      id: 'cat-1',
+      name: 'อาหาร',
+      icon: Icons.restaurant,
+      color: const Color(0xFFFF7043),
+      type: CategoryType.expense,
+      parentId: 'cat-parent',
+      note: 'มื้อหลัก',
+      sortOrder: 20,
+    );
+
+    await cacheService.writeCategories(
+      userId: 'user-a',
+      categories: [category],
+      syncedAt: syncedAt,
+    );
+
+    final loaded = await cacheService.readCategories('user-a');
+    expect(loaded, isNotNull);
+    expect(loaded!.syncedAt, syncedAt);
+    expect(loaded.categories, hasLength(1));
+    expect(loaded.categories.first.id, 'cat-1');
+    expect(loaded.categories.first.name, 'อาหาร');
+    expect(loaded.categories.first.type, CategoryType.expense);
+    expect(loaded.categories.first.icon.codePoint, Icons.restaurant.codePoint);
+    expect(loaded.categories.first.color.toARGB32(), 0xFFFF7043);
+    expect(loaded.categories.first.parentId, 'cat-parent');
+    expect(loaded.categories.first.note, 'มื้อหลัก');
+    expect(loaded.categories.first.sortOrder, 20);
+  });
+
+  test('round-trips budgets with syncedAt', () async {
+    final syncedAt = DateTime.utc(2026, 12, 1, 6, 30, 0);
+    final budget = Budget(
+      id: 'bud-1',
+      name: 'ค่าอาหารรายเดือน',
+      amount: 8500.0,
+      categoryIds: const ['cat-1', 'cat-2'],
+      icon: Icons.savings,
+      color: const Color(0xFF26A69A),
+      sortOrder: 30,
+      groupName: 'ค่าใช้จ่ายจำเป็น',
+      type: BudgetType.savings,
+      isHidden: true,
+    );
+
+    await cacheService.writeBudgets(
+      userId: 'user-a',
+      budgets: [budget],
+      syncedAt: syncedAt,
+    );
+
+    final loaded = await cacheService.readBudgets('user-a');
+    expect(loaded, isNotNull);
+    expect(loaded!.syncedAt, syncedAt);
+    expect(loaded.budgets, hasLength(1));
+    expect(loaded.budgets.first.id, 'bud-1');
+    expect(loaded.budgets.first.name, 'ค่าอาหารรายเดือน');
+    expect(loaded.budgets.first.amount, 8500.0);
+    expect(loaded.budgets.first.categoryIds, ['cat-1', 'cat-2']);
+    expect(loaded.budgets.first.icon.codePoint, Icons.savings.codePoint);
+    expect(loaded.budgets.first.color.toARGB32(), 0xFF26A69A);
+    expect(loaded.budgets.first.sortOrder, 30);
+    expect(loaded.budgets.first.groupName, 'ค่าใช้จ่ายจำเป็น');
+    expect(loaded.budgets.first.type, BudgetType.savings);
+    expect(loaded.budgets.first.isHidden, isTrue);
+  });
+
   test('isolates snapshots per user and clears user cache', () async {
     final txA = AppTransaction(
       id: 'tx-a',
@@ -128,9 +200,26 @@ void main() {
       amount: 50,
       accountId: 'acc-b',
     );
+    final catA = Category(
+      id: 'cat-a',
+      name: 'Cat A',
+      icon: Icons.category,
+      color: const Color(0xFF000000),
+      type: CategoryType.expense,
+    );
+    final budA = Budget(
+      id: 'bud-a',
+      name: 'Budget A',
+      amount: 1000,
+      categoryIds: const ['cat-a'],
+      icon: Icons.savings,
+      color: const Color(0xFF000000),
+    );
 
     await cacheService.writeTransactions(userId: 'user-a', transactions: [txA]);
     await cacheService.writeTransactions(userId: 'user-b', transactions: [txB]);
+    await cacheService.writeCategories(userId: 'user-a', categories: [catA]);
+    await cacheService.writeBudgets(userId: 'user-a', budgets: [budA]);
 
     expect(
       (await cacheService.readTransactions('user-a'))!.transactions.single.id,
@@ -140,10 +229,20 @@ void main() {
       (await cacheService.readTransactions('user-b'))!.transactions.single.id,
       'tx-b',
     );
+    expect(
+      (await cacheService.readCategories('user-a'))!.categories.single.id,
+      'cat-a',
+    );
+    expect(
+      (await cacheService.readBudgets('user-a'))!.budgets.single.id,
+      'bud-a',
+    );
 
     await cacheService.clearUserCache('user-a');
 
     expect(await cacheService.readTransactions('user-a'), isNull);
+    expect(await cacheService.readCategories('user-a'), isNull);
+    expect(await cacheService.readBudgets('user-a'), isNull);
     expect(
       (await cacheService.readTransactions('user-b'))!.transactions.single.id,
       'tx-b',
@@ -155,11 +254,17 @@ void main() {
     () async {
       await storage.writeText('user-a', 'accounts.json', '{not-valid-json');
       await storage.writeText('user-a', 'transactions.json', '{broken');
+      await storage.writeText('user-a', 'categories.json', '{broken');
+      await storage.writeText('user-a', 'budgets.json', '{broken');
 
       expect(await cacheService.readAccounts('user-a'), isNull);
       expect(await cacheService.readTransactions('user-a'), isNull);
+      expect(await cacheService.readCategories('user-a'), isNull);
+      expect(await cacheService.readBudgets('user-a'), isNull);
       expect(await storage.readText('user-a', 'accounts.json'), isNull);
       expect(await storage.readText('user-a', 'transactions.json'), isNull);
+      expect(await storage.readText('user-a', 'categories.json'), isNull);
+      expect(await storage.readText('user-a', 'budgets.json'), isNull);
     },
   );
 
@@ -174,10 +279,24 @@ void main() {
       'transactions.json',
       '{"version":999,"userId":"user-a","transactions":[]}',
     );
+    await storage.writeText(
+      'user-a',
+      'categories.json',
+      '{"version":999,"userId":"user-a","categories":[]}',
+    );
+    await storage.writeText(
+      'user-a',
+      'budgets.json',
+      '{"version":999,"userId":"user-a","budgets":[]}',
+    );
 
     expect(await cacheService.readAccounts('user-a'), isNull);
     expect(await cacheService.readTransactions('user-a'), isNull);
+    expect(await cacheService.readCategories('user-a'), isNull);
+    expect(await cacheService.readBudgets('user-a'), isNull);
     expect(await storage.readText('user-a', 'accounts.json'), isNull);
     expect(await storage.readText('user-a', 'transactions.json'), isNull);
+    expect(await storage.readText('user-a', 'categories.json'), isNull);
+    expect(await storage.readText('user-a', 'budgets.json'), isNull);
   });
 }
