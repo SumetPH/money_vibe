@@ -63,11 +63,20 @@
 - ห้าม hard-code API key, secret หรือข้อมูลส่วนตัวลงในโค้ด
 - หากมี logic ซับซ้อน ให้ใส่คอมเมนต์สั้น ๆ เท่าที่จำเป็นเพื่อช่วยการดูแลต่อ
 - ไม่ต้องทดสอบผ่าน browser เว้นแต่ผู้ใช้สั่งโดยตรง
-- ไม่เสนอ TDD หรือเขียน unit test เว้นแต่ผู้ใช้สั่งโดยตรง
+- **Workflow Selection (Spec-Driven vs Fast Path)**:
+  - ใช้ **OpenSpec** สำหรับฟีเจอร์ใหม่, การเปลี่ยน behavior/contract เดิม, refactor ที่แตะหลาย layer/หลายไฟล์ หรือเคสที่มี edge cases/trade-offs เชิงสถาปัตยกรรม
+  - ใช้ **Fast Path** (ไม่ต้องเปิด OpenSpec change) ได้สำหรับ bug/hotfix เล็กที่พฤติกรรมที่ถูกชัดเจนอยู่แล้ว, typo, ปรับ UI/spacing หรือเอกสารเล็กๆ แต่ยังต้องเพิ่ม regression test (เมื่อเป็น bug ด้าน logic), ตรวจว่าไม่ขัดกับ `openspec/specs/` ที่เกี่ยวข้อง และผ่าน `./tool/verify.sh` เสมอ
+- **Risk-Based Testing**:
+  - เมื่อเพิ่มหรือแก้ไข business logic, service, `Provider`, การคำนวณทางการเงิน, data serialization/cache หรือพฤติกรรม edge case ต้องเพิ่มหรืออัปเดต unit test ใน `test/` ภายในงานเดียวกันให้เรียบร้อยก่อนส่งงาน
+  - สำหรับการปรับแก้ UI-only ที่ไม่เปลี่ยน business logic, state transition หรือพฤติกรรมข้อมูล (เช่น ปรับ layout, spacing, styling) ไม่จำเป็นต้องเขียน widget test ซ้ำซ้อน แต่ต้องผ่าน verification gate ทั้งหมด
 
 ## ก่อนส่งงาน
 
-ต้องรันคำสั่งต่อไปนี้เสมอเมื่อมีการแก้โค้ด:
+ต้องรันคำสั่งต่อไปนี้เสมอเมื่อมีการแก้โค้ด และยืนยันว่าทุกขั้นตอนผ่าน (exit code `0`) ก่อนรายงานว่างานเสร็จสิ้น:
 
-1. `dart format .`
-2. `tool/check_design.sh` (ตรวจว่าไม่ได้สร้าง UI primitive ซ้ำแทน shared widget/token ใน `docs/design.md`)
+1. `dart format .` (จัดรูปแบบโค้ดให้ตรงมาตรฐานเมื่อมีการแก้ไฟล์ Dart)
+2. `./tool/verify.sh` — verification gate กลางที่รันครบทั้ง 4 ขั้นตอนแบบเดียวกับ CI:
+   - `dart format --output=none --set-exit-if-changed .`
+   - `flutter analyze`
+   - `./tool/check_design.sh` (ตรวจว่าไม่ได้สร้าง UI primitive ซ้ำแทน shared widget/token ใน `docs/design.md` และไฟล์ screen ไม่เกิน 800 บรรทัด)
+   - `flutter test`
