@@ -30,6 +30,7 @@ import 'services/debug_bootstrap_service.dart';
 import 'services/recurring_notification_service.dart';
 import 'services/reinstall_reminder_service.dart';
 import 'services/splash_service.dart';
+import 'services/startup_cache_service.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'utils/web_safe_area_insets.dart';
@@ -104,6 +105,37 @@ void main() async {
       SyncModule.recurring: recurringProvider.reload,
       SyncModule.cashFlow: cashFlowProvider.reload,
     },
+    priorityModules: ScreenModules.accounts,
+    hydrateCache: () async {
+      final userId = authProvider.userId;
+      if (userId == null || userId.isEmpty) return const {};
+      final results = await Future.wait([
+        accountProvider.hydrateFromCache(userId),
+        transactionProvider.hydrateFromCache(userId),
+      ]);
+      final hydrated = <SyncModule, DateTime?>{};
+      if (results[0].hit) hydrated[SyncModule.accounts] = results[0].syncedAt;
+      if (results[1].hit) {
+        hydrated[SyncModule.transactions] = results[1].syncedAt;
+      }
+      return hydrated;
+    },
+    onModuleSynced: (module, syncedAt) async {
+      switch (module) {
+        case SyncModule.accounts:
+        case SyncModule.portfolio:
+          await accountProvider.persistCache(syncedAt: syncedAt);
+          break;
+        case SyncModule.transactions:
+          await transactionProvider.persistCache(syncedAt: syncedAt);
+          break;
+        case SyncModule.categories:
+        case SyncModule.budgets:
+        case SyncModule.recurring:
+        case SyncModule.cashFlow:
+          break;
+      }
+    },
   );
 
   try {
@@ -124,7 +156,7 @@ void main() async {
     // Initial Load ทำงานเบื้องหลัง ไม่ต้องรอก่อนปิด splash แต่ละหน้าจะแสดง
     // skeleton หรือ error state ตามความพร้อมของข้อมูลเอง
     if (authProvider.isLoggedIn) {
-      _startInitialLoad(syncProvider);
+      _startInitialLoad(syncProvider, accountProvider);
     }
 
     await _initProvider(
@@ -158,11 +190,20 @@ void main() async {
   SplashService.remove();
 }
 
-void _startInitialLoad(SyncProvider syncProvider) {
-  syncProvider.initialize().catchError((Object error, StackTrace stackTrace) {
-    debugPrint('Main: Initial load failed: $error');
-    debugPrintStack(stackTrace: stackTrace);
-  });
+void _startInitialLoad(
+  SyncProvider syncProvider,
+  AccountProvider accountProvider,
+) {
+  syncProvider
+      .initialize()
+      .then((_) {
+        // อัปเดตเรทเงินตราหลัง sync baseline เพื่อไม่ให้ PATCH /accounts ไปกระตุ้น reload ซ้ำ
+        unawaited(accountProvider.refreshForeignExchangeRates());
+      })
+      .catchError((Object error, StackTrace stackTrace) {
+        debugPrint('Main: Initial load failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      });
 }
 
 Future<void> _initProvider(String name, Future<void> Function() initFn) async {
@@ -322,13 +363,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _authStateListener = () {
       final userId = widget.authProvider.userId;
       if (userId == _syncUserId) return;
+      final previousUserId = _syncUserId;
       _syncUserId = userId;
+      if (previousUserId != null) {
+        unawaited(StartupCacheService.instance.clearUserCache(previousUserId));
+      }
       widget.syncProvider.reset();
       if (userId != null) {
         unawaited(
-          widget.syncProvider.initialize().catchError((Object error) {
-            debugPrint('[MyApp] Initial load after sign-in failed: $error');
-          }),
+          widget.syncProvider
+              .initialize()
+              .then((_) {
+                unawaited(widget.accountProvider.refreshForeignExchangeRates());
+              })
+              .catchError((Object error) {
+                debugPrint('[MyApp] Initial load after sign-in failed: $error');
+              }),
         );
       }
     };

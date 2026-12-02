@@ -40,41 +40,56 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
     return AppTransaction.fromMap(normalized);
   }
 
+  static const _selectColumns =
+      'id,type,amount,account_id,category_id,to_account_id,date_time,note,to_amount,foreign_amount,foreign_currency';
+
   @override
   Future<List<AppTransaction>> getTransactions() async {
     _requireAuth();
     repo.log('Fetching transactions for user: $currentUserId');
     const int pageSize = 1000;
+    const int batchSize = 3;
 
-    // หน้าแรกขอ count มาด้วย แล้วยิงหน้าที่เหลือพร้อมกัน แทนการรอทีละหน้า
-    final firstPage = await _transactionPage(
-      0,
-      pageSize,
-    ).count(CountOption.exact);
-    final remainingPages = await Future.wait([
-      for (var offset = pageSize; offset < firstPage.count; offset += pageSize)
-        _transactionPage(offset, pageSize),
-    ]);
+    // ดึงหน้าแรกโดยไม่ใช้ CountOption.exact เพื่อลดภาระ full count บน Postgres
+    // หากได้ครบ pageSize จึงดึงหน้าถัดไปเป็นชุดพร้อมกันจนกว่าจะพบหน้าที่น้อยกว่า pageSize
+    final firstPage = await _transactionPage(0, pageSize);
+    final allRows = <Map<String, dynamic>>[...firstPage];
+
+    var offset = pageSize;
+    var hasMore = firstPage.length == pageSize;
+    while (hasMore) {
+      final batch = await Future.wait([
+        for (var i = 0; i < batchSize; i++)
+          _transactionPage(offset + i * pageSize, pageSize),
+      ]);
+      for (final page in batch) {
+        allRows.addAll(page);
+        if (page.length < pageSize) {
+          hasMore = false;
+          break;
+        }
+      }
+      offset += batchSize * pageSize;
+    }
 
     final allTransactions = [
-      for (final page in [firstPage.data, ...remainingPages])
-        for (final row in page) _transactionFromSupabase(row),
+      for (final row in allRows) _transactionFromSupabase(row),
     ];
 
     repo.log('Fetched ${allTransactions.length} transactions total');
     return allTransactions;
   }
 
-  // order ด้วย id ต่อท้ายเพื่อให้ลำดับคงที่ข้ามหน้า (date_time ซ้ำกันได้)
+  // เรียงตาม index (user_id, date_time DESC, id DESC) เพื่อให้ Postgres อ่านจาก index โดยตรง
   PostgrestTransformBuilder<PostgrestList> _transactionPage(
     int offset,
     int pageSize,
   ) => client
       .from('transactions')
-      .select()
+      .select(_selectColumns)
       .eq('user_id', currentUserId!)
       .order('date_time', ascending: false)
-      .order('id')
+      .order('id', ascending: false)
       .range(offset, offset + pageSize - 1);
 
   @override

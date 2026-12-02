@@ -1,0 +1,30 @@
+schema: spec-driven
+
+context: |
+  Money Vibe is a Flutter personal-finance app using Supabase (cloud-first, no SQLite), Provider, GoRouter, and local device DateTime (ISO8601 without timezone conversion).
+  Follow AGENTS.md for architecture and risk-based testing rules, and docs/design.md for UI/design-system governance.
+  Communicate interactive questions, progress updates, and summaries to the user in Thai.
+  New public Supabase tables must include explicit GRANT SELECT, INSERT, UPDATE, DELETE TO authenticated, service_role in the same migration, and the transactions.tags column must not be used.
+
+rules:
+  proposal:
+    - Clearly state both what changes and what is explicitly out of scope.
+    - Note impact on Supabase schema/migrations, UI design governance, and automated tests where applicable.
+  specs:
+    - Include explicit edge-case, failure, and regression scenarios (empty/corrupt state, offline/network errors, boundary values, invalid input) alongside happy-path scenarios.
+    - Keep requirements observable and verifiable without prescribing unnecessary implementation internals.
+  design:
+    - Document key architectural decisions, trade-offs, risks, and mitigations.
+    - Keep UI/screen decomposition aligned with docs/design.md and AGENTS.md (screens under 800 lines, shared widgets/tokens only).
+  tasks:
+    - Include explicit unit-test tasks under test/ whenever business logic, services, providers, calculations, serialization, or edge-case behavior changes; UI-only visual tweaks may skip redundant widget boilerplate.
+    - Include a final verification task requiring ./tool/verify.sh (format check, flutter analyze, ./tool/check_design.sh, flutter test) to exit 0.
+
+operations:
+  apply:
+    guidance:
+      - Add or update unit tests under test/ for any change to business logic, services, providers, calculations, serialization, or edge cases per AGENTS.md; skip redundant boilerplate tests for strictly UI-only layout tweaks.
+      - Run `dart format .` if needed and confirm `./tool/verify.sh` exits 0 (all four checks passing) before reporting implementation complete.
+  archive:
+    guidance:
+      - Confirm all tracked tasks are checked off and `./tool/verify.sh` passed before archiving.
