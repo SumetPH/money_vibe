@@ -10,6 +10,7 @@ import '../models/transaction.dart';
 import 'startup_cache_storage.dart';
 import 'startup_cache_storage_stub.dart'
     if (dart.library.io) 'startup_cache_storage_io.dart'
+    if (dart.library.js_interop) 'startup_cache_storage_web.dart'
     as storage_factory;
 
 class CachedAccountsSnapshot {

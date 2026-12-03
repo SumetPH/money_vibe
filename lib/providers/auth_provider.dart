@@ -17,6 +17,17 @@ class AuthProvider extends ChangeNotifier {
   factory AuthProvider() => _instance;
   AuthProvider._internal();
 
+  @visibleForTesting
+  AuthProvider.forTesting({SupabaseClient? client})
+    : _client = client,
+      _isSupabaseInitialized = client != null;
+
+  /// รีเฟรชข้อมูลบัญชีทันทีตอนเปิดแอปเฉพาะเมื่อ access token ยังไม่หมดอายุ
+  /// หากหมดอายุแล้วให้รอ event `tokenRefreshed` แทน เพื่อไม่ให้ยิง `GET /auth/v1/user` แล้วโดน 403
+  @visibleForTesting
+  static bool shouldRefreshAccountOnStartup(Session? session) =>
+      session != null && !session.isExpired;
+
   final _google = GoogleAuthService();
   bool get isGoogleAvailable => _google.isAvailable;
   bool _hasPassword = false;
@@ -118,7 +129,7 @@ class AuthProvider extends ChangeNotifier {
       returnToSettings =
           _user != null &&
           preferences.getString(_pendingGoogleLinkKey) == _user!.id;
-      if (_user != null) Timer.run(_refreshAccount);
+      if (shouldRefreshAccountOnStartup(session)) Timer.run(_refreshAccount);
 
       // ฟังการเปลี่ยนแปลง auth state
       client.auth.onAuthStateChange.listen(

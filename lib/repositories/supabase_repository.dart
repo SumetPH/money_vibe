@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/supabase_retry_http_client.dart';
 import 'database_repository.dart';
 import '../models/account.dart';
 import '../models/category.dart';
@@ -114,6 +115,7 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
     await Supabase.initialize(
       url: supabaseUrl,
       publishableKey: supabaseAnonKey,
+      httpClient: SupabaseRetryHttpClient(),
     );
 
     _client = Supabase.instance.client;
