@@ -8,6 +8,7 @@ import 'package:money_vibe/models/category.dart';
 import 'package:money_vibe/models/stock_holding.dart';
 import 'package:money_vibe/models/transaction.dart';
 import 'package:money_vibe/services/startup_cache_service.dart';
+import 'package:money_vibe/services/startup_cache_storage.dart';
 import 'package:money_vibe/services/startup_cache_storage_io.dart';
 
 void main() {
@@ -299,4 +300,175 @@ void main() {
     expect(await storage.readText('user-a', 'categories.json'), isNull);
     expect(await storage.readText('user-a', 'budgets.json'), isNull);
   });
+
+  test(
+    'degrades gracefully when storage throws (e.g. blocked or quota exceeded)',
+    () async {
+      final failingService = StartupCacheService(
+        storage: _FailingStartupCacheStorage(),
+      );
+
+      expect(await failingService.readAccounts('user-a'), isNull);
+      expect(await failingService.readTransactions('user-a'), isNull);
+      expect(await failingService.readCategories('user-a'), isNull);
+      expect(await failingService.readBudgets('user-a'), isNull);
+
+      await expectLater(
+        failingService.writeAccounts(
+          userId: 'user-a',
+          accounts: const [],
+          holdings: const [],
+          syncedAt: DateTime.utc(2026, 12, 3),
+        ),
+        completes,
+      );
+      await expectLater(
+        failingService.writeTransactions(
+          userId: 'user-a',
+          transactions: const [],
+          syncedAt: DateTime.utc(2026, 12, 3),
+        ),
+        completes,
+      );
+      await expectLater(
+        failingService.writeCategories(
+          userId: 'user-a',
+          categories: const [],
+          syncedAt: DateTime.utc(2026, 12, 3),
+        ),
+        completes,
+      );
+      await expectLater(
+        failingService.writeBudgets(
+          userId: 'user-a',
+          budgets: const [],
+          syncedAt: DateTime.utc(2026, 12, 3),
+        ),
+        completes,
+      );
+      await expectLater(failingService.clearUserCache('user-a'), completes);
+    },
+  );
+
+  test(
+    'isolates users by prefix and evicts only corrupted entry in key-value storage',
+    () async {
+      final kvStorage = _PrefixMemoryStartupCacheStorage();
+      final kvService = StartupCacheService(storage: kvStorage);
+      final syncedAt = DateTime.utc(2026, 12, 3, 14, 42);
+
+      await kvService.writeCategories(
+        userId: 'user/a:1',
+        categories: [
+          Category(
+            id: 'cat-1',
+            name: 'Food',
+            type: CategoryType.expense,
+            icon: Icons.restaurant,
+            color: const Color(0xFFE53935),
+          ),
+        ],
+        syncedAt: syncedAt,
+      );
+      await kvService.writeBudgets(
+        userId: 'user/a:1',
+        budgets: [
+          Budget(
+            id: 'bud-1',
+            name: 'Monthly Food',
+            amount: 5000,
+            type: BudgetType.expense,
+            icon: Icons.restaurant,
+            color: const Color(0xFFE53935),
+            categoryIds: const ['cat-1'],
+            sortOrder: 0,
+          ),
+        ],
+        syncedAt: syncedAt,
+      );
+      await kvService.writeCategories(
+        userId: 'user/b:2',
+        categories: [
+          Category(
+            id: 'cat-2',
+            name: 'Salary',
+            type: CategoryType.income,
+            icon: Icons.payments,
+            color: const Color(0xFF43A047),
+          ),
+        ],
+        syncedAt: syncedAt,
+      );
+
+      // ทำให้ budgets ของ user/a:1 เสีย แต่ categories ของ user/a:1 ยังต้องอ่านได้ปกติ
+      await kvStorage.writeText('user/a:1', 'budgets.json', '{corrupt');
+      expect(await kvService.readBudgets('user/a:1'), isNull);
+      expect(await kvStorage.readText('user/a:1', 'budgets.json'), isNull);
+      expect(
+        (await kvService.readCategories('user/a:1'))!.categories.single.id,
+        'cat-1',
+      );
+
+      // clearUserCache ลบเฉพาะ prefix ของ user/a:1 ไม่กระทบ user/b:2
+      await kvService.clearUserCache('user/a:1');
+      expect(await kvService.readCategories('user/a:1'), isNull);
+      expect(
+        (await kvService.readCategories('user/b:2'))!.categories.single.id,
+        'cat-2',
+      );
+    },
+  );
+}
+
+class _FailingStartupCacheStorage implements StartupCacheStorage {
+  @override
+  Future<String?> readText(String userId, String fileName) async =>
+      throw StateError('IndexedDB blocked');
+
+  @override
+  Future<void> writeText(
+    String userId,
+    String fileName,
+    String content,
+  ) async => throw StateError('QuotaExceededError');
+
+  @override
+  Future<void> deleteFile(String userId, String fileName) async =>
+      throw StateError('IndexedDB delete failed');
+
+  @override
+  Future<void> clearUser(String userId) async =>
+      throw StateError('IndexedDB clear failed');
+}
+
+class _PrefixMemoryStartupCacheStorage implements StartupCacheStorage {
+  final Map<String, String> _entries = {};
+
+  static String _sanitize(String value) =>
+      value.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+
+  static String _key(String userId, String fileName) =>
+      'v1/${_sanitize(userId)}/${_sanitize(fileName)}';
+
+  static String _prefix(String userId) => 'v1/${_sanitize(userId)}/';
+
+  @override
+  Future<String?> readText(String userId, String fileName) async =>
+      _entries[_key(userId, fileName)];
+
+  @override
+  Future<void> writeText(String userId, String fileName, String content) async {
+    _entries[_key(userId, fileName)] = content;
+  }
+
+  @override
+  Future<void> deleteFile(String userId, String fileName) async {
+    _entries.remove(_key(userId, fileName));
+  }
+
+  @override
+  Future<void> clearUser(String userId) async {
+    final prefix = _prefix(userId);
+    _entries.removeWhere((key, _) => key.startsWith(prefix));
+  }
 }
