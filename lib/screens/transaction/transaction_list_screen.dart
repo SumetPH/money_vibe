@@ -6,7 +6,6 @@ import '../../providers/account_provider.dart';
 import '../../providers/transaction_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radii.dart';
-import '../../main.dart';
 import '../../providers/category_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/sync_provider.dart';
@@ -19,6 +18,7 @@ import '../../widgets/app_bar_buttons.dart';
 import '../../widgets/app_segmented_tabs.dart';
 import '../../widgets/app_date_picker_sheet.dart';
 import 'transaction_list_models.dart';
+import 'transaction_date_group_header.dart';
 import 'transaction_cash_flow_summary.dart';
 import 'transaction_list_item.dart';
 import 'transaction_period_picker_sheet.dart';
@@ -313,42 +313,16 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                           itemBuilder: (context, i) {
                             final group = listData.groups[i];
                             final txs = group.transactions;
-                            final dailyNet = group.income - group.expense;
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 18),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            formatTransactionDate(group.date),
-                                            style: TextStyle(
-                                              color: isDarkMode
-                                                  ? AppColors.darkTextSecondary
-                                                  : AppColors.textSecondary,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                        if (dailyNet != 0)
-                                          Text(
-                                            '${dailyNet > 0 ? '+' : '-'}฿ ${formatAmount(dailyNet.abs())}',
-                                            style: TextStyle(
-                                              color: AppColors.getAmountColor(
-                                                dailyNet,
-                                                isDarkMode,
-                                              ),
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
+                                  TransactionDateGroupHeader(
+                                    date: group.date,
+                                    income: group.income,
+                                    expense: group.expense,
+                                    isDarkMode: isDarkMode,
                                   ),
                                   Container(
                                     decoration: BoxDecoration(
