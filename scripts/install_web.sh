@@ -15,7 +15,7 @@ resolve_flutter_build_version
 BUILD_MARKER=$(date +%s)
 
 # path ของ repo ปลายทางต่างกันระหว่าง mac/windows จึง override ได้ด้วย WEB_BUILD_REPO
-WEB_BUILD_REPO="${WEB_BUILD_REPO:-$HOME/Development/repositories/money-vibe-build/web}"
+WEB_BUILD_REPO="${WEB_BUILD_REPO:-$HOME/Development/github/money-vibe-build/web}"
 
 if ! git -C "$WEB_BUILD_REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "❌ Web build repo not found: $WEB_BUILD_REPO" >&2

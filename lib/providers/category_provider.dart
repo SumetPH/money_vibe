@@ -10,8 +10,9 @@ import '../models/transaction.dart';
 
 class CategoryProvider extends ChangeNotifier {
   final StartupCacheService _cacheService;
+  Future<void> Function()? onLocalMutation;
 
-  CategoryProvider({StartupCacheService? cacheService})
+  CategoryProvider({StartupCacheService? cacheService, this.onLocalMutation})
     : _cacheService = cacheService ?? StartupCacheService.instance;
 
   final _uuid = const Uuid();
@@ -107,6 +108,16 @@ class CategoryProvider extends ChangeNotifier {
     unawaited(persistCache());
   }
 
+  void _notifyLocalMutation() {
+    final callback = onLocalMutation;
+    if (callback == null) return;
+    unawaited(
+      callback().catchError((Object e) {
+        debugPrint('CategoryProvider: Error acknowledging mutation: $e');
+      }),
+    );
+  }
+
   /// Reload categories from database (used after restore/mode switch)
   Future<void> reload() async {
     debugPrint('CategoryProvider: Reloading...');
@@ -166,6 +177,7 @@ class CategoryProvider extends ChangeNotifier {
     try {
       await _db.insertCategory(updated);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('CategoryProvider: Error adding category: $e');
       _categories.removeWhere((c) => c.id == updated.id);
@@ -187,6 +199,7 @@ class CategoryProvider extends ChangeNotifier {
     try {
       await _db.updateCategory(updated);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('CategoryProvider: Error updating category: $e');
       _categories[idx] = oldCat;
@@ -206,6 +219,7 @@ class CategoryProvider extends ChangeNotifier {
     try {
       await _db.deleteCategory(id);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('CategoryProvider: Error deleting category: $e');
       _categories.insert(idx, oldCat);
@@ -270,6 +284,7 @@ class CategoryProvider extends ChangeNotifier {
       debugPrint('CategoryProvider: Saving to database...');
       await _db.updateCategorySortOrders(typeCategories);
       _scheduleCachePersist();
+      _notifyLocalMutation();
       debugPrint('CategoryProvider: Reorder complete');
     } catch (e) {
       debugPrint('CategoryProvider: Error reordering categories: $e');

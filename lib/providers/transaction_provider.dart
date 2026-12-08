@@ -10,10 +10,12 @@ import '../models/account.dart';
 
 class TransactionProvider extends ChangeNotifier {
   final Future<void> Function()? onTransferChanged;
+  Future<void> Function()? onLocalMutation;
   final StartupCacheService _cacheService;
 
   TransactionProvider({
     this.onTransferChanged,
+    this.onLocalMutation,
     StartupCacheService? cacheService,
   }) : _cacheService = cacheService ?? StartupCacheService.instance;
 
@@ -102,6 +104,16 @@ class TransactionProvider extends ChangeNotifier {
 
   void _scheduleCachePersist() {
     unawaited(persistCache());
+  }
+
+  void _notifyLocalMutation() {
+    final callback = onLocalMutation;
+    if (callback == null) return;
+    unawaited(
+      callback().catchError((Object e) {
+        debugPrint('TransactionProvider: Error acknowledging mutation: $e');
+      }),
+    );
   }
 
   /// Reload transactions from database (used after restore/mode switch)
@@ -217,6 +229,7 @@ class TransactionProvider extends ChangeNotifier {
     try {
       await _db.insertTransaction(tx);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('TransactionProvider: Error adding transaction: $e');
       _transactions.removeWhere((t) => t.id == tx.id);
@@ -237,6 +250,7 @@ class TransactionProvider extends ChangeNotifier {
     try {
       await _db.updateTransaction(updated);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('TransactionProvider: Error updating transaction: $e');
       _transactions[idx] = oldTx;
@@ -257,6 +271,7 @@ class TransactionProvider extends ChangeNotifier {
     try {
       await _db.deleteTransaction(id);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('TransactionProvider: Error deleting transaction: $e');
       _transactions.insert(idx, oldTx);

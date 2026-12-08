@@ -1,5 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
 import '../../models/account.dart';
 import '../../models/transaction.dart';
+import '../../theme/app_colors.dart';
+import '../../utils/user_error_message.dart';
 
 /// บัญชีต้นทางที่เลือกได้ตามประเภทรายการ
 List<Account> transactionSourceAccounts(
@@ -83,4 +89,28 @@ String? validateTransactionConversion({
     if (!hasAmount) return 'กรุณากรอกยอดสกุลต่างประเทศ';
   }
   return null;
+}
+
+/// เริ่ม persist transaction แบบเบื้องหลังหลังอัปเดต memory แล้ว
+/// ถ้าล้มเหลวจะแจ้ง error บน [messenger] แม้ฟอร์มจะปิดไปแล้ว
+void dispatchOptimisticTransactionSave({
+  required Future<void> Function() persist,
+  required VoidCallback onCloseForm,
+  ScaffoldMessengerState? messenger,
+  void Function(String message)? onErrorMessage,
+}) {
+  final future = persist();
+  unawaited(
+    future.catchError((Object e) {
+      final message = userErrorMessage(e, action: 'บันทึก');
+      if (onErrorMessage != null) {
+        onErrorMessage(message);
+        return;
+      }
+      messenger?.showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.expense),
+      );
+    }),
+  );
+  onCloseForm();
 }

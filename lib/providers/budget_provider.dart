@@ -31,8 +31,9 @@ class BudgetCategoryConflictException implements Exception {
 
 class BudgetProvider extends ChangeNotifier {
   final StartupCacheService _cacheService;
+  Future<void> Function()? onLocalMutation;
 
-  BudgetProvider({StartupCacheService? cacheService})
+  BudgetProvider({StartupCacheService? cacheService, this.onLocalMutation})
     : _cacheService = cacheService ?? StartupCacheService.instance;
 
   final _uuid = const Uuid();
@@ -181,6 +182,16 @@ class BudgetProvider extends ChangeNotifier {
     unawaited(persistCache());
   }
 
+  void _notifyLocalMutation() {
+    final callback = onLocalMutation;
+    if (callback == null) return;
+    unawaited(
+      callback().catchError((Object e) {
+        debugPrint('BudgetProvider: Error acknowledging mutation: $e');
+      }),
+    );
+  }
+
   Future<void> reload() async {
     debugPrint('BudgetProvider: Reloading...');
     return init();
@@ -210,6 +221,7 @@ class BudgetProvider extends ChangeNotifier {
     try {
       await _db.insertBudget(b);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error adding budget: $e');
       _budgets.removeWhere((item) => item.id == b.id);
@@ -264,6 +276,7 @@ class BudgetProvider extends ChangeNotifier {
     try {
       await _db.updateBudgets(changedBudgets);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint(
         'BudgetProvider: Error adding budget with category transfers: $e',
@@ -289,6 +302,7 @@ class BudgetProvider extends ChangeNotifier {
     try {
       await _db.updateBudget(budget);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error updating budget: $e');
       _budgets[idx] = oldBudget;
@@ -337,6 +351,7 @@ class BudgetProvider extends ChangeNotifier {
     try {
       await _db.updateBudgets(changedBudgets);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error transferring budget categories: $e');
       _budgets
@@ -358,6 +373,7 @@ class BudgetProvider extends ChangeNotifier {
     try {
       await _db.deleteBudget(id);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error deleting budget: $e');
       _budgets.insert(idx, oldBudget);
@@ -407,6 +423,7 @@ class BudgetProvider extends ChangeNotifier {
     try {
       await _db.updateBudgets(_budgets);
       _scheduleCachePersist();
+      _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error reordering budgets: $e');
       await reload();

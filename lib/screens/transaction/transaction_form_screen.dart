@@ -371,6 +371,22 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       foreignCurrency: activeForeign,
     );
 
+    if (widget.onSaved == null) {
+      dispatchOptimisticTransactionSave(
+        persist: () => _isEditing
+            ? txProvider.updateTransaction(tx)
+            : txProvider.addTransaction(tx),
+        messenger:
+            rootScaffoldMessengerKey.currentState ??
+            ScaffoldMessenger.maybeOf(context),
+        onCloseForm: () {
+          closeTransactionKeyboard();
+          Navigator.pop(context);
+        },
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     try {

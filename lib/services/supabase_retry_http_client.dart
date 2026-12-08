@@ -5,9 +5,11 @@ import 'package:http/http.dart' as http;
 
 /// HTTP Client wrapper สำหรับ Supabase ที่เพิ่ม per-attempt timeout และ safe retry
 /// เฉพาะ idempotent read requests (`GET` / `HEAD`) ใต้ `/rest/v1/`
-/// เพื่อกันอาการค้าง ~30 วิเมื่อ connection pool / compute ฝั่ง Supabase เย็น
+/// และบังคับ bounded timeout (ไม่ retry) ให้ write requests (`POST`/`PATCH`/`PUT`/`DELETE`) ใต้ `/rest/v1/`
+/// เพื่อกันอาการค้างเมื่อ connection pool / idle keep-alive socket ฝั่ง Supabase ถูกตัด
 class SupabaseRetryHttpClient extends http.BaseClient {
   static const defaultAttemptTimeout = Duration(seconds: 10);
+  static const defaultWriteAttemptTimeout = Duration(seconds: 15);
   static const defaultMaxRetries = 2;
   static const defaultRetryDelays = <Duration>[
     Duration(milliseconds: 300),
@@ -16,6 +18,7 @@ class SupabaseRetryHttpClient extends http.BaseClient {
 
   final http.Client _inner;
   final Duration attemptTimeout;
+  final Duration writeAttemptTimeout;
   final int maxRetries;
   final List<Duration> retryDelays;
   final Future<void> Function(Duration) _delay;
@@ -23,6 +26,7 @@ class SupabaseRetryHttpClient extends http.BaseClient {
   SupabaseRetryHttpClient({
     http.Client? inner,
     this.attemptTimeout = defaultAttemptTimeout,
+    this.writeAttemptTimeout = defaultWriteAttemptTimeout,
     this.maxRetries = defaultMaxRetries,
     this.retryDelays = defaultRetryDelays,
     Future<void> Function(Duration)? delay,
@@ -33,6 +37,17 @@ class SupabaseRetryHttpClient extends http.BaseClient {
     if (request is! http.Request) return false;
     final method = request.method.toUpperCase();
     if (method != 'GET' && method != 'HEAD') return false;
+    return request.url.path.startsWith('/rest/v1/');
+  }
+
+  static bool isTimedRestWriteRequest(http.BaseRequest request) {
+    final method = request.method.toUpperCase();
+    if (method != 'POST' &&
+        method != 'PATCH' &&
+        method != 'PUT' &&
+        method != 'DELETE') {
+      return false;
+    }
     return request.url.path.startsWith('/rest/v1/');
   }
 
@@ -62,6 +77,9 @@ class SupabaseRetryHttpClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (!isRetriableRequest(request)) {
+      if (isTimedRestWriteRequest(request)) {
+        return _inner.send(request).timeout(writeAttemptTimeout);
+      }
       return _inner.send(request);
     }
 

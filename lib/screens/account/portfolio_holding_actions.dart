@@ -70,6 +70,19 @@ Future<void> applyBackfilledHoldingLogo(
   }
 }
 
+bool shouldSkipHoldingProfileLookup({
+  required StockLogoStorageService logoStorageService,
+  required StockHolding holding,
+  StockHolding? existing,
+}) {
+  final hasSameTicker = existing != null && existing.ticker == holding.ticker;
+  final candidateLogoUrl = holding.logoUrl.isNotEmpty
+      ? holding.logoUrl
+      : (hasSameTicker ? existing.logoUrl : '');
+  return candidateLogoUrl.isNotEmpty &&
+      logoStorageService.isStoredLogoUrl(candidateLogoUrl);
+}
+
 Future<String> resolveStockLogoUrl(
   StockLogoStorageService logoStorageService, {
   required String ticker,

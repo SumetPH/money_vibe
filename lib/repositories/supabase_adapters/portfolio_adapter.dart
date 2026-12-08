@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/stock_holding.dart';
+import '../../models/stock_purchase.dart';
+import '../../models/stock_trade.dart';
 import '../database_repository.dart';
 import '../supabase_repository.dart';
 
@@ -87,6 +89,174 @@ class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
         })
         .eq('id', holding.id)
         .eq('user_id', currentUserId!);
+  }
+
+  static List<Map<String, dynamic>> buildMarketDataPayload(
+    List<StockHolding> holdings,
+  ) => holdings
+      .map(
+        (h) => {
+          'id': h.id,
+          'price_usd': h.priceUsd,
+          'logo_url': h.logoUrl,
+          'peak_profit_pct': h.peakProfitPct,
+        },
+      )
+      .toList();
+
+  static Map<String, dynamic> buildStockBuyRpcParams({
+    required StockPurchase purchase,
+    required StockHolding holding,
+    required bool isNewHolding,
+    required double newCashBalance,
+  }) => {
+    'p_purchase': purchase.toMap(),
+    'p_holding': {
+      'id': holding.id,
+      'portfolio_id': holding.portfolioId,
+      'ticker': holding.ticker,
+      'name': holding.name,
+      'shares': holding.shares,
+      'price_usd': holding.priceUsd,
+      'cost_basis_usd': holding.costBasisUsd,
+      'logo_url': holding.logoUrl,
+      'sort_order': holding.sortOrder,
+      'sell_plan_enabled': holding.sellPlanEnabled,
+      'take_profit_pct': holding.takeProfitPct,
+      'trailing_stop_pct': holding.trailingStopPct,
+      'stop_loss_pct': holding.stopLossPct,
+      'peak_profit_pct': holding.peakProfitPct,
+      'portfolio_group': holding.portfolioGroup,
+    },
+    'p_is_new_holding': isNewHolding,
+    'p_new_cash_balance': newCashBalance,
+  };
+
+  static Map<String, dynamic> buildStockSellRpcParams({
+    required StockTrade trade,
+    required String holdingId,
+    required bool isFullSell,
+    required double remainingShares,
+    required double remainingCostBasisUsd,
+    required double? peakProfitPct,
+    required double newCashBalance,
+  }) => {
+    'p_trade': {
+      'id': trade.id,
+      'portfolio_id': trade.portfolioId,
+      'holding_id': trade.holdingId,
+      'ticker': trade.ticker,
+      'name': trade.name,
+      'logo_url': trade.logoUrl,
+      'shares_sold': trade.sharesSold,
+      'sell_price_usd': trade.sellPriceUsd,
+      'cash_received_usd': trade.cashReceivedUsd,
+      'cost_basis_usd': trade.costBasisUsd,
+      'realized_pnl_usd': trade.realizedPnlUsd,
+      if (trade.grossProceedsUsd != null)
+        'gross_proceeds_usd': trade.grossProceedsUsd,
+      if (trade.brokerFeeUsd != null) 'broker_fee_usd': trade.brokerFeeUsd,
+      if (trade.exchangeFeeUsd != null)
+        'exchange_fee_usd': trade.exchangeFeeUsd,
+      if (trade.taxFeeUsd != null) 'tax_fee_usd': trade.taxFeeUsd,
+      'cost_method': trade.costMethod.name,
+      'pnl_source': trade.pnlSource.name,
+      if (trade.settledAt != null)
+        'settled_at': trade.settledAt!.toIso8601String(),
+      if (trade.brokerOrderRef != null)
+        'broker_order_ref': trade.brokerOrderRef,
+      'sold_at': trade.soldAt.toIso8601String(),
+      'created_at': trade.createdAt.toIso8601String(),
+    },
+    'p_holding_id': holdingId,
+    'p_is_full_sell': isFullSell,
+    'p_remaining_shares': remainingShares,
+    'p_remaining_cost_basis_usd': remainingCostBasisUsd,
+    'p_peak_profit_pct': peakProfitPct,
+    'p_new_cash_balance': newCashBalance,
+  };
+
+  static Map<String, DateTime> parseSyncTimestampsResponse(Object? response) {
+    if (response is! Map) return const {};
+    final parsed = <String, DateTime>{};
+    for (final entry in response.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is String && value is String && value.isNotEmpty) {
+        final dt = DateTime.tryParse(value);
+        if (dt != null) parsed[key] = dt;
+      }
+    }
+    return parsed;
+  }
+
+  @override
+  Future<Map<String, DateTime>> batchUpdatePortfolioMarketData({
+    required String portfolioId,
+    required List<StockHolding> holdings,
+    double? exchangeRate,
+  }) async {
+    _requireAuth();
+    repo.log(
+      'Batch updating market data for portfolio $portfolioId (${holdings.length} holdings)',
+    );
+    final response = await client.rpc(
+      'batch_update_holding_market_data',
+      params: {
+        'p_portfolio_id': portfolioId,
+        'p_holdings': buildMarketDataPayload(holdings),
+        'p_exchange_rate': exchangeRate,
+      },
+    );
+    return parseSyncTimestampsResponse(response);
+  }
+
+  @override
+  Future<Map<String, DateTime>> executeStockBuy({
+    required StockPurchase purchase,
+    required StockHolding holding,
+    required bool isNewHolding,
+    required double newCashBalance,
+  }) async {
+    _requireAuth();
+    repo.log('Executing atomic stock buy RPC for ${holding.ticker}');
+    final response = await client.rpc(
+      'execute_stock_buy',
+      params: buildStockBuyRpcParams(
+        purchase: purchase,
+        holding: holding,
+        isNewHolding: isNewHolding,
+        newCashBalance: newCashBalance,
+      ),
+    );
+    return parseSyncTimestampsResponse(response);
+  }
+
+  @override
+  Future<Map<String, DateTime>> executeStockSell({
+    required StockTrade trade,
+    required String holdingId,
+    required bool isFullSell,
+    required double remainingShares,
+    required double remainingCostBasisUsd,
+    required double? peakProfitPct,
+    required double newCashBalance,
+  }) async {
+    _requireAuth();
+    repo.log('Executing atomic stock sell RPC for ${trade.ticker}');
+    final response = await client.rpc(
+      'execute_stock_sell',
+      params: buildStockSellRpcParams(
+        trade: trade,
+        holdingId: holdingId,
+        isFullSell: isFullSell,
+        remainingShares: remainingShares,
+        remainingCostBasisUsd: remainingCostBasisUsd,
+        peakProfitPct: peakProfitPct,
+        newCashBalance: newCashBalance,
+      ),
+    );
+    return parseSyncTimestampsResponse(response);
   }
 
   @override

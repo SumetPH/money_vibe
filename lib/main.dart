@@ -37,6 +37,10 @@ import 'utils/web_safe_area_insets.dart';
 import 'widgets/app_loading_view.dart';
 import 'widgets/app_sidebar.dart';
 
+/// Root messenger key สำหรับแจ้งเตือนเมื่อ optimistic write เบื้องหลังล้มเหลวหลังปิดฟอร์มแล้ว
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+
 void main() async {
   final initialAuthUri = kIsWeb ? Uri.base : null;
   // ไม่พิมพ์ log ใน release build เพื่อไม่ให้ข้อมูลภายในหลุดไปใน device log
@@ -98,7 +102,10 @@ void main() async {
           _initProvider('Cash-flow forecast', cashFlowProvider.init),
     },
     refreshers: {
-      SyncModule.accounts: accountProvider.reloadPersistedData,
+      SyncModule.accounts: () =>
+          accountProvider.reloadPersistedData(includeSecondary: false),
+      SyncModule.portfolio: () =>
+          accountProvider.reloadPersistedData(includeSecondary: true),
       SyncModule.categories: categoryProvider.reload,
       SyncModule.transactions: transactionProvider.reload,
       SyncModule.budgets: budgetProvider.reload,
@@ -145,6 +152,19 @@ void main() async {
       }
     },
   );
+
+  // แจ้ง SyncProvider ทุกครั้งที่ client เขียนข้อมูลเอง เพื่อกัน self-write echo reload
+  accountProvider.onLocalMutation = (modules, {serverTimestamps}) =>
+      syncProvider.markLocalMutation(
+        modules,
+        serverTimestamps: serverTimestamps,
+      );
+  transactionProvider.onLocalMutation = () =>
+      syncProvider.markLocalMutation({SyncModule.transactions});
+  categoryProvider.onLocalMutation = () =>
+      syncProvider.markLocalMutation({SyncModule.categories});
+  budgetProvider.onLocalMutation = () =>
+      syncProvider.markLocalMutation({SyncModule.budgets});
 
   try {
     await RecurringNotificationService.instance.init();
@@ -459,6 +479,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       child: Consumer<SettingsProvider>(
         builder: (context, settingsProvider, _) {
           return MaterialApp.router(
+            scaffoldMessengerKey: rootScaffoldMessengerKey,
             title: 'Money Vibe',
             theme: AppTheme.getTheme(
               settingsProvider.isDarkMode,

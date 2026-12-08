@@ -298,6 +298,49 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
       _portfolioAdapter.updateHoldingMarketData(holding);
 
   @override
+  Future<Map<String, DateTime>> batchUpdatePortfolioMarketData({
+    required String portfolioId,
+    required List<StockHolding> holdings,
+    double? exchangeRate,
+  }) => _portfolioAdapter.batchUpdatePortfolioMarketData(
+    portfolioId: portfolioId,
+    holdings: holdings,
+    exchangeRate: exchangeRate,
+  );
+
+  @override
+  Future<Map<String, DateTime>> executeStockBuy({
+    required StockPurchase purchase,
+    required StockHolding holding,
+    required bool isNewHolding,
+    required double newCashBalance,
+  }) => _portfolioAdapter.executeStockBuy(
+    purchase: purchase,
+    holding: holding,
+    isNewHolding: isNewHolding,
+    newCashBalance: newCashBalance,
+  );
+
+  @override
+  Future<Map<String, DateTime>> executeStockSell({
+    required StockTrade trade,
+    required String holdingId,
+    required bool isFullSell,
+    required double remainingShares,
+    required double remainingCostBasisUsd,
+    required double? peakProfitPct,
+    required double newCashBalance,
+  }) => _portfolioAdapter.executeStockSell(
+    trade: trade,
+    holdingId: holdingId,
+    isFullSell: isFullSell,
+    remainingShares: remainingShares,
+    remainingCostBasisUsd: remainingCostBasisUsd,
+    peakProfitPct: peakProfitPct,
+    newCashBalance: newCashBalance,
+  );
+
+  @override
   Future<void> updateHoldingSortOrder(String id, int sortOrder) =>
       _portfolioAdapter.updateHoldingSortOrder(id, sortOrder);
 

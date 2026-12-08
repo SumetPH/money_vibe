@@ -217,4 +217,60 @@ void main() {
       }
     },
   );
+
+  test(
+    'aborts stalled REST write requests on bounded writeAttemptTimeout without retrying',
+    () async {
+      final rpcUri = Uri.parse(
+        'https://example.supabase.co/rest/v1/rpc/execute_stock_buy',
+      );
+      for (final method in ['POST', 'PATCH', 'PUT', 'DELETE']) {
+        var attempts = 0;
+        final mockInner = MockClient((request) async {
+          attempts++;
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          return http.Response('too late', 200);
+        });
+
+        final client = SupabaseRetryHttpClient(
+          inner: mockInner,
+          writeAttemptTimeout: const Duration(milliseconds: 25),
+          maxRetries: 2,
+          delay: (_) async {},
+        );
+
+        final req = http.Request(method, method == 'POST' ? rpcUri : restUri);
+        await expectLater(client.send(req), throwsA(isA<TimeoutException>()));
+        client.close();
+
+        expect(
+          attempts,
+          1,
+          reason: 'Write $method must time out once without retry',
+        );
+      }
+    },
+  );
+
+  test('never retries 502/503/504 responses on REST write methods', () async {
+    for (final status in [502, 503, 504]) {
+      var attempts = 0;
+      final mockInner = MockClient((request) async {
+        attempts++;
+        return http.Response('gateway error', status);
+      });
+
+      final client = SupabaseRetryHttpClient(
+        inner: mockInner,
+        maxRetries: 2,
+        delay: (_) async {},
+      );
+
+      final response = await client.post(restUri, body: '{}');
+      client.close();
+
+      expect(response.statusCode, status);
+      expect(attempts, 1);
+    }
+  });
 }

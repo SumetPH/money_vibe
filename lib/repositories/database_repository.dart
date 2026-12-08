@@ -65,6 +65,26 @@ abstract class PortfolioRepositoryInterface {
   Future<void> insertHolding(StockHolding holding);
   Future<void> updateHolding(StockHolding holding);
   Future<void> updateHoldingMarketData(StockHolding holding);
+  Future<Map<String, DateTime>> batchUpdatePortfolioMarketData({
+    required String portfolioId,
+    required List<StockHolding> holdings,
+    double? exchangeRate,
+  });
+  Future<Map<String, DateTime>> executeStockBuy({
+    required StockPurchase purchase,
+    required StockHolding holding,
+    required bool isNewHolding,
+    required double newCashBalance,
+  });
+  Future<Map<String, DateTime>> executeStockSell({
+    required StockTrade trade,
+    required String holdingId,
+    required bool isFullSell,
+    required double remainingShares,
+    required double remainingCostBasisUsd,
+    required double? peakProfitPct,
+    required double newCashBalance,
+  });
   Future<void> updateHoldingSortOrder(String id, int sortOrder);
   Future<void> deleteHolding(String id);
   Future<void> deleteHoldingsByPortfolio(String portfolioId);

@@ -422,6 +422,49 @@ class SyncProvider extends ChangeNotifier {
     Error.throwWithStackTrace(error, stackTrace);
   }
 
+  Future<void> markLocalMutation(
+    Set<SyncModule> modules, {
+    Map<SyncModule, DateTime>? serverTimestamps,
+  }) async {
+    if (modules.isEmpty || !isAuthenticated()) return;
+    final generation = _generation;
+
+    Map<SyncModule, DateTime> resolved;
+    final hasAllProvided =
+        serverTimestamps != null &&
+        modules.every((module) => serverTimestamps.containsKey(module));
+    if (hasAllProvided) {
+      resolved = serverTimestamps;
+    } else {
+      try {
+        final remote = await _readRemoteLogs();
+        resolved = {...remote, ...?serverTimestamps};
+      } catch (error) {
+        debugPrint(
+          '[SyncProvider] Failed to acknowledge local mutation timestamps: $error',
+        );
+        return;
+      }
+    }
+    if (generation != _generation) return;
+
+    final syncedByTarget = <SyncModule, DateTime>{};
+    for (final module in modules) {
+      final ts = resolved[module];
+      if (ts == null) continue;
+      final existing = _localTimestamps[module];
+      if (existing == null || ts.isAfter(existing)) {
+        _localTimestamps[module] = ts;
+      }
+      final target = module.refreshTarget;
+      final prev = syncedByTarget[target];
+      if (prev == null || ts.isAfter(prev)) {
+        syncedByTarget[target] = ts;
+      }
+    }
+    await _notifyModulesSynced(syncedByTarget);
+  }
+
   Future<void> _checkAndSync() async {
     if (!isAuthenticated()) return;
     final generation = _generation;
@@ -469,7 +512,12 @@ class SyncProvider extends ChangeNotifier {
 
     for (final entry in changedByTarget.entries) {
       if (generation != _generation) return refreshedTargets;
-      final refresh = refreshers[entry.key];
+      final includePortfolio =
+          entry.key == SyncModule.accounts &&
+          entry.value.containsKey(SyncModule.portfolio);
+      final refresh =
+          (includePortfolio ? refreshers[SyncModule.portfolio] : null) ??
+          refreshers[entry.key];
       if (refresh == null) {
         debugPrint('[SyncProvider] No refresher for ${entry.key.name}');
         continue;

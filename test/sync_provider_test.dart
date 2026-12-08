@@ -882,4 +882,161 @@ void main() {
       },
     );
   });
+
+  group('markLocalMutation & decoupled portfolio refresher', () {
+    test(
+      'advances local timestamp and cache syncedAt so next checkAndSync skips echo reload',
+      () async {
+        var now = DateTime.utc(2026, 12, 8, 7, 0);
+        var remoteTxTime = DateTime.utc(2026, 12, 8, 7, 0);
+        var txRefreshes = 0;
+        final syncedCallbacks = <SyncModule, DateTime>{};
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => {'transactions': remoteTxTime},
+          loaders: {SyncModule.transactions: () async {}},
+          refreshers: {SyncModule.transactions: () async => txRefreshes++},
+          onModuleSynced: (module, syncedAt) async {
+            syncedCallbacks[module] = syncedAt;
+          },
+          now: () => now,
+        );
+
+        await provider.initialize();
+        expect(txRefreshes, 0);
+
+        // Simulate local write advancing server sync_logs
+        remoteTxTime = DateTime.utc(2026, 12, 8, 7, 0, 5);
+        await provider.markLocalMutation({SyncModule.transactions});
+        expect(syncedCallbacks[SyncModule.transactions], remoteTxTime);
+
+        // Next checkAndSync after cooldown must NOT re-download transactions
+        now = now.add(const Duration(seconds: 31));
+        await provider.checkAndSync();
+        expect(txRefreshes, 0);
+
+        // Concurrent edit from another device advances server timestamp further
+        remoteTxTime = DateTime.utc(2026, 12, 8, 7, 1, 0);
+        now = now.add(const Duration(seconds: 31));
+        await provider.checkAndSync();
+        expect(txRefreshes, 1);
+      },
+    );
+
+    test(
+      'uses provided serverTimestamps without issuing an extra getSyncLogs read',
+      () async {
+        var now = DateTime.utc(2026, 12, 8, 7, 0);
+        var logReads = 0;
+        var remotePortfolioTime = DateTime.utc(2026, 12, 8, 7, 0);
+        var accountRefreshes = 0;
+        final syncedCallbacks = <SyncModule, DateTime>{};
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async {
+            logReads++;
+            return {'portfolio': remotePortfolioTime};
+          },
+          loaders: {SyncModule.accounts: () async {}},
+          refreshers: {SyncModule.accounts: () async => accountRefreshes++},
+          onModuleSynced: (module, syncedAt) async {
+            syncedCallbacks[module] = syncedAt;
+          },
+          now: () => now,
+        );
+
+        await provider.initialize();
+        final readsAfterInit = logReads;
+
+        remotePortfolioTime = DateTime.utc(2026, 12, 8, 7, 0, 10);
+        await provider.markLocalMutation(
+          {SyncModule.portfolio},
+          serverTimestamps: {SyncModule.portfolio: remotePortfolioTime},
+        );
+        expect(logReads, readsAfterInit);
+        expect(syncedCallbacks[SyncModule.accounts], remotePortfolioTime);
+
+        now = now.add(const Duration(seconds: 31));
+        await provider.checkAndSync();
+        expect(accountRefreshes, 0);
+      },
+    );
+
+    test(
+      'degrades safely when reading remote sync_logs fails during markLocalMutation',
+      () async {
+        var now = DateTime.utc(2026, 12, 8, 7, 0);
+        var failReads = false;
+        var remoteTxTime = DateTime.utc(2026, 12, 8, 7, 0);
+        var txRefreshes = 0;
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async {
+            if (failReads) throw StateError('network timeout');
+            return {'transactions': remoteTxTime};
+          },
+          loaders: {SyncModule.transactions: () async {}},
+          refreshers: {SyncModule.transactions: () async => txRefreshes++},
+          now: () => now,
+        );
+
+        await provider.initialize();
+
+        remoteTxTime = DateTime.utc(2026, 12, 8, 7, 0, 5);
+        failReads = true;
+        // Must not throw
+        await provider.markLocalMutation({SyncModule.transactions});
+
+        // Next successful sync check reconciles safely
+        failReads = false;
+        now = now.add(const Duration(seconds: 31));
+        await provider.checkAndSync();
+        expect(txRefreshes, 1);
+      },
+    );
+
+    test(
+      'routes accounts-only changes to accounts refresher and portfolio changes to portfolio refresher',
+      () async {
+        var now = DateTime.utc(2026, 12, 8, 7, 0);
+        var accountsTime = DateTime.utc(2026, 12, 8, 7, 0);
+        var portfolioTime = DateTime.utc(2026, 12, 8, 7, 0);
+        var accountsOnlyRefreshes = 0;
+        var portfolioRefreshes = 0;
+
+        final provider = SyncProvider(
+          isAuthenticated: () => true,
+          getSyncLogs: () async => {
+            'accounts': accountsTime,
+            'portfolio': portfolioTime,
+          },
+          loaders: {SyncModule.accounts: () async {}},
+          refreshers: {
+            SyncModule.accounts: () async => accountsOnlyRefreshes++,
+            SyncModule.portfolio: () async => portfolioRefreshes++,
+          },
+          now: () => now,
+        );
+
+        await provider.initialize();
+
+        // Only accounts changed
+        accountsTime = DateTime.utc(2026, 12, 8, 7, 1);
+        now = now.add(const Duration(seconds: 31));
+        await provider.checkAndSync();
+        expect(accountsOnlyRefreshes, 1);
+        expect(portfolioRefreshes, 0);
+
+        // Portfolio changed
+        portfolioTime = DateTime.utc(2026, 12, 8, 7, 2);
+        now = now.add(const Duration(seconds: 31));
+        await provider.checkAndSync();
+        expect(accountsOnlyRefreshes, 1);
+        expect(portfolioRefreshes, 1);
+      },
+    );
+  });
 }

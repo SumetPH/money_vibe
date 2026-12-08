@@ -66,7 +66,9 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
     _loadGroupOrder();
     _priceService = _buildPriceService();
     _logoStorageService = StockLogoStorageService();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshPrices());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _refreshPrices(reloadFromDb: false),
+    );
   }
 
   Future<void> _loadCachedQuotes() async {
@@ -125,13 +127,15 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
     useFinnhub: context.read<SettingsProvider>().useFinnhub,
   );
 
-  Future<void> _refreshPrices() async {
+  Future<void> _refreshPrices({bool reloadFromDb = false}) async {
     if (_isRefreshing) return;
     final provider = context.read<AccountProvider>();
     setState(() => _isRefreshing = true);
     try {
-      await provider.reloadPersistedData();
-      if (!mounted) return;
+      if (reloadFromDb) {
+        await provider.reloadPersistedData();
+        if (!mounted) return;
+      }
       _priceService = _buildPriceService();
       final acc = provider.findById(widget.account.id);
       if (acc == null) return;
@@ -213,16 +217,18 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
           updatedHoldings.add(updatedHolding);
         }
       }
-      final updateFuture = provider.updatePortfolioMarketData(
-        portfolioId: acc.id,
-        holdings: updatedHoldings,
-        exchangeRate: hasCompletePriceSnapshot ? rate : null,
+      // อัปเดต memory ทันทีแล้ว persist batch RPC เบื้องหลัง เพื่อไม่ให้ UI หมุนรอ DB
+      unawaited(
+        provider.updatePortfolioMarketData(
+          portfolioId: acc.id,
+          holdings: updatedHoldings,
+          exchangeRate: hasCompletePriceSnapshot ? rate : null,
+        ),
       );
       if (mounted && hasCompletePriceSnapshot) {
         setState(() => _quotes = quotes);
         unawaited(PortfolioQuoteCache.save(acc.id, quotes));
       }
-      await updateFuture;
       final warningMessages = <String>[];
       if (acc.isUsPortfolio && !_priceService.canFetchPrices) {
         warningMessages.add('ใส่ Finnhub API key เพื่ออัปเดตราคาอัตโนมัติ');
@@ -395,7 +401,9 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
                     color: AppColors.textPrimaryFor(isDarkMode),
                   ),
                   tooltip: 'อัปเดตราคาหุ้น',
-                  onPressed: _isRefreshing ? null : _refreshPrices,
+                  onPressed: _isRefreshing
+                      ? null
+                      : () => _refreshPrices(reloadFromDb: true),
                 ),
               AppBarActionButton(
                 icon: Icon(
@@ -411,7 +419,7 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
           ),
           body: SafeArea(
             child: AppCupertinoRefresh(
-              onRefresh: _refreshPrices,
+              onRefresh: () => _refreshPrices(reloadFromDb: true),
               child: kIsWeb ? SelectionArea(child: tabContent) : tabContent,
             ),
           ),
@@ -593,6 +601,14 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
     final fallbackLogoUrl = holding.logoUrl.isNotEmpty
         ? holding.logoUrl
         : (hasSameTicker ? existing.logoUrl : '');
+
+    if (shouldSkipHoldingProfileLookup(
+      logoStorageService: _logoStorageService,
+      holding: holding,
+      existing: existing,
+    )) {
+      return holding.copyWith(logoUrl: fallbackLogoUrl);
+    }
 
     // สร้าง service ใหม่ทุกครั้งเพื่อใช้ Finnhub API key ล่าสุดจาก settings
     if (mounted) _priceService = _buildPriceService();
