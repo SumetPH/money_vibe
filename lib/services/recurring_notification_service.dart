@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../config/app_config.dart';
 import '../models/recurring_transaction.dart';
 
 class RecurringNotificationService {
@@ -225,7 +226,7 @@ class RecurringNotificationService {
   }
 
   Future<bool> scheduleReinstallReminder(DateTime deadline) async {
-    if (kIsWeb) return false;
+    if (!AppConfig.showReinstallReminder || kIsWeb) return false;
 
     await init();
     await cancelReinstallReminder();

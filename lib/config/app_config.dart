@@ -47,8 +47,8 @@ class AppConfig {
   /// ดึงราคาหุ้นจาก Yahoo (unofficial API) และให้ผู้ใช้สลับกลับจาก Finnhub ได้
   static const bool canUseYahooPrices = !isStoreBuild;
 
-  /// เตือนให้ติดตั้งแอปใหม่ก่อน provisioning ของ build sideload หมดอายุ
-  static const bool showReinstallReminder = !isStoreBuild;
+  /// ปิดการเตือนติดตั้งใหม่ทุกแพลตฟอร์ม รวมถึง build ที่ sideload
+  static const bool showReinstallReminder = false;
 
   /// ฟีเจอร์หุ้นทั้งหมด: บันทึกการลงทุน, บัญชีพอร์ตหุ้น, ตั้งค่าราคาหุ้น/Finnhub
   static const bool showStockFeatures = !isStoreBuild;

@@ -50,7 +50,7 @@ class ReinstallReminderService extends ChangeNotifier {
       'reinstall_reminder_notification_enabled';
 
   ReinstallReminderState? _state;
-  bool _notificationEnabled = true;
+  bool _notificationEnabled = false;
   bool _isSupported = false;
   Timer? _refreshTimer;
 
@@ -84,12 +84,21 @@ class ReinstallReminderService extends ChangeNotifier {
   }) => notificationEnabled && state.deadline.isAfter(now);
 
   Future<void> initialize() async {
-    // เตือนติดตั้งใหม่ใช้เฉพาะ build ที่ sideload (provisioning หมดอายุ) ไม่ใช่ store build
-    _isSupported =
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        AppConfig.showReinstallReminder;
-    if (!_isSupported) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    _isSupported = AppConfig.showReinstallReminder;
+    if (!_isSupported) {
+      // เฉพาะเครื่องที่เคยเริ่มนับเวลา ลบ marker หลังล้างสำเร็จเพื่อให้ลองใหม่ได้
+      final prefs = await SharedPreferences.getInstance();
+      if (!prefs.containsKey(_firstLaunchKey)) return;
+      try {
+        await RecurringNotificationService.instance.cancelReinstallReminder();
+        await _installationChannel.invokeMethod<void>('clearAppIconBadge');
+        await prefs.remove(_firstLaunchKey);
+      } on PlatformException catch (e) {
+        debugPrint('ReinstallReminderService: Failed to clear reminder: $e');
+      }
+      return;
+    }
 
     final installationId = await _installationChannel.invokeMethod<String>(
       'getInstallationId',

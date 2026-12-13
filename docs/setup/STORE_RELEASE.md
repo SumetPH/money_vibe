@@ -74,8 +74,9 @@
 - [ ] เตรียมบัญชีทดสอบที่มีข้อมูลตัวอย่างให้ reviewer
 - [ ] เก็บ `build/symbols/` ของแต่ละ release ไว้ถอด stack trace (build ใช้ `--obfuscate`)
 
+ทุก build ปิดส่วน "การติดตั้ง" และการแจ้งเตือนให้ติดตั้งใหม่ รวมถึง iOS ที่ sideload
+
 ## สิ่งที่ store build (`DISTRIBUTION=store`) ซ่อนไว้
-- ส่วน "การติดตั้ง" และการแจ้งเตือนให้ติดตั้งใหม่ (ใช้เฉพาะ build ที่ sideload)
 - ตัวเลือกแหล่งราคาหุ้น Yahoo Finance; Settings และ service บังคับใช้ Finnhub แม้เคยเลือก Yahoo ไว้
 
 ## แหล่งราคาหุ้น
