@@ -26,32 +26,36 @@ The startup cache SHALL persist JSON snapshots of primary-tab datasets (`account
 - **THEN** the corrupted entry is deleted, that dataset falls back to a Supabase fetch, and the remaining valid cached datasets still hydrate normally
 
 ### Requirement: Instant cold-start hydration of core modules
-On authenticated startup, if valid cached snapshots and timestamps exist for `accounts` (including `portfolio_holdings`) and `transactions`, the providers SHALL hydrate their in-memory state from cache before waiting on Supabase queries.
+On authenticated startup, if valid cached snapshots and timestamps exist for `accounts` (including `portfolio_holdings`), `transactions`, `categories`, and `budgets`, the providers SHALL hydrate their in-memory state from cache before waiting on Supabase queries.
 
 #### Scenario: Cold start with warm local cache skips loading screen
-- **WHEN** a user opens the app after the OS terminated it and valid cached snapshots exist
-- **THEN** accounts, holdings, and transactions are hydrated into memory immediately and the accounts screen renders without waiting on `AppLoadingView`
+- **WHEN** a user opens the app after the OS terminated it and valid cached snapshots exist for `accounts`, `transactions`, `categories`, and `budgets`
+- **THEN** all four datasets are hydrated into memory immediately and switching across Accounts, Budgets, Transactions, and Statistics renders without waiting on `AppLoadingView`
 
 #### Scenario: Corrupt or unreadable cache falls back cleanly to network load
-- **WHEN** a cached JSON file is corrupted, truncated, or fails deserialization
-- **THEN** the startup cache deletes the corrupted snapshot, treats the read as a cache miss, and falls back to normal Supabase network loading
+- **WHEN** any cached JSON file (`accounts`, `transactions`, `categories`, or `budgets`) is corrupted, truncated, or fails deserialization
+- **THEN** the startup cache deletes only the corrupted snapshot, treats that dataset's read as a cache miss, and falls back to normal Supabase network loading without failing healthy cached datasets
 
 ### Requirement: Stale-While-Revalidate synchronization against sync_logs
 After hydrating cached modules, the sync coordinator SHALL compare cached module timestamps against remote `sync_logs` and refresh from Supabase only the cached modules whose remote timestamp is strictly newer than the cached timestamp.
 
 #### Scenario: Unchanged remote data skips full transaction download
-- **WHEN** remote `sync_logs` reports `transactions` has the same `last_updated_at` as the cached snapshot
-- **THEN** the coordinator skips re-fetching `transactions` from Supabase and keeps the hydrated snapshot
+- **WHEN** remote `sync_logs` reports `accounts`, `transactions`, `categories`, and `budgets` have the same `last_updated_at` as their cached snapshots
+- **THEN** the coordinator skips re-fetching those unchanged modules from Supabase and keeps the hydrated snapshots
 
 #### Scenario: Newer remote data refreshes and updates local cache
-- **WHEN** remote `sync_logs` reports a newer `last_updated_at` for `accounts` or `transactions` (e.g., edited on another device)
-- **THEN** the coordinator refreshes the changed module from Supabase, updates in-memory state, and writes the updated snapshot and timestamp to local cache
+- **WHEN** remote `sync_logs` reports a newer `last_updated_at` for `accounts`, `transactions`, `categories`, or `budgets` (e.g., edited on another device)
+- **THEN** the coordinator refreshes only the changed module from Supabase, updates in-memory state, and writes the updated snapshot and timestamp to local cache
+
+#### Scenario: Offline or failed sync_logs check preserves hydrated primary tabs
+- **WHEN** remote `sync_logs` fails during background revalidation after cache hydration
+- **THEN** the hydrated primary-tab modules remain ready in memory without downgrading to an error or loading state
 
 ### Requirement: Cache maintenance on local mutations and eviction on sign-out
 Providers SHALL update the local startup cache snapshot and advance its persisted `syncedAt` timestamp (using the server-acknowledged `sync_logs` timestamp when available) after successful Supabase persistence of core entities (`accounts`, `portfolio_holdings`, `transactions`, `categories`, `budgets`), and authentication lifecycle events (`signOut`, user switch, or account deletion) SHALL delete the user's cached files.
 
 #### Scenario: Local transaction or account mutation updates cached snapshot
-- **WHEN** the user creates, updates, or deletes an account, holding, or transaction and Supabase persistence succeeds with a server-acknowledged `sync_logs` timestamp
+- **WHEN** the user creates, updates, reorders, or deletes an account, holding, transaction, category, or budget and Supabase persistence succeeds with a server-acknowledged `sync_logs` timestamp
 - **THEN** the corresponding local startup cache snapshot is updated with both the mutated data and the updated `syncedAt` timestamp so the next cold start reflects the change and skips re-downloading unchanged data
 
 #### Scenario: Cold start after local-only edits skips full download
@@ -62,6 +66,10 @@ Providers SHALL update the local startup cache snapshot and advance its persiste
 - **WHEN** a local mutation succeeds in Supabase but the updated server `sync_logs` timestamp cannot be obtained
 - **THEN** the cached snapshot still persists the mutated records while keeping the previous `syncedAt` timestamp so the next startup revalidation safely reconciles from Supabase
 
+#### Scenario: Failed Supabase mutation does not corrupt cached snapshot
+- **WHEN** a local category or budget mutation fails during Supabase persistence and reverts in-memory state
+- **THEN** the startup cache is not overwritten with the failed optimistic mutation
+
 #### Scenario: Sign-out or account deletion clears user cache
 - **WHEN** the user signs out or deletes their account
-- **THEN** all local startup cache files for that user are removed from disk
+- **THEN** all local startup cache files for that user (including `categories.json` and `budgets.json`) are removed from disk
