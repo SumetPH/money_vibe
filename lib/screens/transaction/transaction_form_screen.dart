@@ -279,25 +279,42 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     }
   }
 
+  CategoryType get _categoryType => _type == TransactionType.income
+      ? CategoryType.income
+      : CategoryType.expense;
+
+  Category? _selectedCategory(CategoryProvider provider) {
+    final id = _selectedCategoryId;
+    if (id == null) return null;
+    final category = provider.findById(id);
+    if (!_type.requiresCategory) return category;
+    return category?.type == _categoryType ? category : null;
+  }
+
+  void _showValidationError(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _save() async {
     final amountText = _amountController.text.replaceAll(',', '').trim();
     var amount = double.tryParse(amountText);
     if (amount == null || !amount.isFinite || (!_isAdjustment && amount <= 0)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('กรุณากรอกจำนวนเงิน')));
+      _showValidationError('กรุณากรอกจำนวนเงิน');
       return;
     }
     if (_selectedAccountId == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('กรุณาเลือกบัญชี')));
+      _showValidationError('กรุณาเลือกบัญชี');
+      return;
+    }
+    if (_type.requiresCategory &&
+        _selectedCategory(context.read<CategoryProvider>()) == null) {
+      _showValidationError('กรุณาเลือกหมวดหมู่');
       return;
     }
     if (_type.requiresDebtAccount && _selectedDebtAccountId == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('กรุณาเลือกบัญชีหนี้สิน')));
+      _showValidationError('กรุณาเลือกบัญชีหนี้สิน');
       return;
     }
 
@@ -306,21 +323,15 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
     if (_isAdjustment) {
       final difference = amount - _balanceBeforeAdjustment();
       if (difference.abs() < 0.005) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ยอดที่ต้องการเท่ากับยอดบัญชีเดิม')),
-        );
+        _showValidationError('ยอดที่ต้องการเท่ากับยอดบัญชีเดิม');
         return;
       }
       if ((_type.isIncreaseBalance && difference < 0) ||
           (_type.isDecreaseBalance && difference > 0)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _type.isIncreaseBalance
-                  ? 'ปรับเพิ่ม: กรุณากรอกยอดที่สูงกว่ายอดก่อนปรับ'
-                  : 'ปรับลด: กรุณากรอกยอดที่ต่ำกว่ายอดก่อนปรับ',
-            ),
-          ),
+        _showValidationError(
+          _type.isIncreaseBalance
+              ? 'ปรับเพิ่ม: กรุณากรอกยอดที่สูงกว่ายอดก่อนปรับ'
+              : 'ปรับลด: กรุณากรอกยอดที่ต่ำกว่ายอดก่อนปรับ',
         );
         return;
       }
@@ -346,9 +357,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
       convertedAmount: _conversion.toAmount,
     );
     if (conversionError != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(conversionError)));
+      _showValidationError(conversionError);
       return;
     }
     final isExchange = _type == TransactionType.exchange;
@@ -533,12 +542,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen>
         final selectedDebtAccount = _selectedDebtAccountId != null
             ? accountProvider.findById(_selectedDebtAccountId!)
             : null;
-        final categories = _type == TransactionType.income
-            ? catProvider.incomeCategories
-            : catProvider.expenseCategories;
-        final selectedCategory = _selectedCategoryId != null
-            ? catProvider.findById(_selectedCategoryId!)
-            : null;
+        final categories = catProvider.categoriesOfType(_categoryType);
+        final selectedCategory = _selectedCategory(catProvider);
 
         return Scaffold(
           key: _scaffoldKey,

@@ -38,9 +38,11 @@ enum TransactionType {
   bool get requiresDebtAccount =>
       this == TransactionType.debtRepay || this == TransactionType.debtTransfer;
 
+  bool get requiresCategory =>
+      this == TransactionType.income || this == TransactionType.expense;
+
   bool get supportsCategory =>
-      this == TransactionType.income ||
-      this == TransactionType.expense ||
+      requiresCategory ||
       this == TransactionType.debtRepay ||
       this == TransactionType.debtTransfer;
 
