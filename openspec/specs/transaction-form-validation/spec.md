@@ -6,7 +6,7 @@ Ensure income and expense entries have a category when submitted through the tra
 ## Requirements
 
 ### Requirement: Category selection for income and expenses
-The transaction form SHALL mark the category field with * and require a category of the selected type for income and expenses only.
+The transaction form SHALL require a category of the selected type for income and expenses only. The category field SHALL display its label without an asterisk.
 
 #### Scenario: Missing category on create or edit
 - **WHEN** an otherwise valid income or expense has no available category selected, including a legacy entry or an empty picker

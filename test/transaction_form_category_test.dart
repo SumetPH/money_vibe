@@ -119,7 +119,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('expense'), findsNothing);
       }
-      final picker = find.text('เลือกหมวดหมู่ *');
+      final picker = find.text('เลือกหมวดหมู่');
       expect(picker, findsOneWidget);
       await tester.tap(find.text('บันทึก'));
       await tester.pumpAndSettle();
@@ -136,6 +136,7 @@ void main() {
           : TransactionType.expense;
       await tester.tap(find.text(expected.name));
       await tester.pumpAndSettle();
+      expect(find.text('หมวดหมู่รายการ'), findsOneWidget);
       await tester.tap(find.text('บันทึก'));
       await tester.pumpAndSettle();
       final saved =
