@@ -6,7 +6,7 @@
 
 Money Vibe คือแอป Flutter สำหรับจัดการการเงินส่วนบุคคลที่เน้นความเรียบง่าย แต่ทรงพลัง รองรับการใช้งานแบบ **Online-First (PostgreSQL)** เพื่อให้ข้อมูลซิงค์ตรงกันทุกอุปกรณ์แบบ Real-time พร้อมการจัดการพอร์ตการลงทุนที่ครบวงจร โดยพัฒนาด้วยกระบวนการ **AI + Spec-Driven Development** ที่มีกติกา การตรวจดีไซน์ และชุดทดสอบอัตโนมัติกำกับทุกการเปลี่ยนแปลง
 
-[ย้ายฐานข้อมูลการเงินไป Neon](docs/neon-migration.md) · [วัดความเร็วด้วยข้อมูลจำลอง](docs/neon.md)
+**ใช้งาน Neon** · [เปิดแอปครั้งแรก](docs/setup/NEON_SETUP.md) · [ย้ายข้อมูลเดิม](docs/neon-migration.md) · [วัดความเร็ว API](docs/neon.md)
 
 ## ฟีเจอร์หลัก
 
@@ -103,6 +103,7 @@ OpenSpec (Proposal / Specs / Design / Tasks)
    - ดูขั้นตอนละเอียดได้ที่ [SUPABASE_SETUP.md](docs/setup/SUPABASE_SETUP.md)
 
 3. **Run App**:
+   - ถ้าใช้ Neon ให้ทำตาม [วิธีเปิดแอปด้วย Neon](docs/setup/NEON_SETUP.md#flutter) เพื่อส่งไฟล์ config ให้ครบทั้งสองไฟล์
    - รันพร้อมไฟล์ config เช่น `flutter run --flavor dev --dart-define-from-file=config/dev.json` (Android/iOS ต้องระบุ `--flavor dev|prod` ให้ตรงกับ config เสมอ, web ไม่ต้อง)
    - สมัครสมาชิก/เข้าสู่ระบบเพื่อเริ่มใช้งาน
 

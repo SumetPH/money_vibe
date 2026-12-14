@@ -1,82 +1,96 @@
-# ย้ายฐานข้อมูลการเงินของ Money Vibe ไป Neon
+# ย้ายข้อมูลการเงินจาก Supabase ไป Neon
 
-เลือกปลายทางตอน build ด้วย `DATABASE_BACKEND=neon` และ `NEON_DATA_API_URL` หากไม่ระบุทั้งสองค่า แอปใช้ Supabase ตามเดิม ถ้ากำหนดผิด แอปจะไปหน้าตั้งค่า เมื่อ Neon ใช้งานไม่ได้จะไม่มีการเขียนสำรองลงฐานเดิม
+คู่มือนี้ใช้เมื่อต้องการนำบัญชีและรายการเดิมมาใช้ใน Neon ถ้าอยากลองแอปกับฐานว่าง ให้ใช้ [คู่มือเปิดแอปด้วย Neon](setup/NEON_SETUP.md) ได้เลย
 
-| ส่วน | ปลายทางของ Neon build |
+**เครื่องมือคัดลอกข้อมูลของผู้ใช้ทุกคนใน 16 ตาราง** ต้นทางเป็น Supabase แบบอ่านอย่างเดียว ปลายทางเป็น Neon ที่สร้างตารางแล้วและยังไม่มีข้อมูล ไม่มีการคัดลอกรหัสผ่านหรือรูปภาพ และไม่มีการซิงค์สองฐานต่อเนื่องหลังย้าย
+
+| คำสั่ง | ผลที่เกิดใน Neon |
 |---|---|
-| บัญชี ธุรกรรม หมวดหมู่ งบประมาณ รายการประจำ พอร์ต กระแสเงินสด และ sync_logs | Neon PostgreSQL ผ่าน Data API |
-| RPC ซื้อหุ้น ขายหุ้น และอัปเดตราคาหลายรายการ | Neon |
-| อีเมล รหัสผ่าน Google Login การต่อ session และ has_password | Supabase Auth และ RPC เดิม |
-| รูปบัญชี โลโก้หุ้น mirror-stock-logo และ yahoo-quote | Supabase Storage และ Edge Functions |
-| ลบบัญชีถาวร | Edge Function ลบข้อมูล Neon ก่อนลบไฟล์และบัญชี Supabase |
+| `bootstrap.py` ส่งผลเข้า `psql` | สร้างตารางครั้งเดียวในฐานว่าง |
+| `transfer.py` | เขียนข้อมูลเพื่อตรวจสอบ แล้วถอนการเปลี่ยนแปลงทั้งหมด |
+| `transfer.py --apply` | บันทึกข้อมูลเมื่อผ่านการตรวจครบทุกตาราง |
+| เปิด Flutter ด้วย config ของ Neon | แอปอ่านและเขียนที่ Neon การเปิดแอปไม่ได้คัดลอกข้อมูลให้ |
 
-`DatabaseManager` ส่งค่าไปยัง `SupabaseRepository` ที่ใช้สัญญา DatabaseRepository เดิม ทุก adapter การเงินเรียก PostgrestClient ตัวเดียวตาม build ฝั่ง Neon แนบ access token ของผู้ใช้แต่ละครั้ง ไม่ส่ง apikey ไม่ตาม redirect และไม่ retry อัตโนมัติ จำกัดการรอ 20 วินาทีรวมอ่าน body หากเขียนแล้ว timeout ให้ตรวจข้อมูลอีกครั้งก่อนลองซ้ำ เพราะ server อาจบันทึกแล้ว แยกพื้นที่ snapshot ตาม endpoint และผู้ใช้ การเปลี่ยนฐานไม่แก้ latency ของ Auth หรือปัญหาเครือข่ายโดยอัตโนมัติ
+## 1. ตรวจต้นทางและปลายทาง
 
-## 1. เตรียมโปรเจกต์ทดสอบ
+เริ่มด้วย dev ทั้งสองฝั่ง รันคำสั่งจากรากโปรเจกต์ ใช้ `psql`, Python 3.10 ขึ้นไป และ `uv`
 
-- ใช้ Neon ฐานว่างสำหรับแอป แยกจาก [benchmark](neon.md) และแยก dev กับ production ห้ามใช้ JWT production กับ sandbox
-- เปิด [Neon Data API](https://neon.com/docs/data-api/get-started) และตั้งผู้ให้บริการ JWT ภายนอกให้เชื่อถือเฉพาะ Supabase ของ environment นั้น ปิดการ grant ทุกตารางอัตโนมัติ ใช้ role authenticated และตรวจว่า auth.uid() คืน UUID จาก sub ของผู้ใช้เดิมได้
-- ตรวจ [Supabase Signing Keys](https://supabase.com/docs/guides/auth/signing-keys) ต้องมี public key สำหรับตรวจ access token ผ่าน JWKS เช่น ES256 หากมีเพียง HS256 ให้หยุดและวางแผนหมุนกุญแจแยกต่างหาก ห้ามวาง signing secret ในแอป
-- ตรวจ issuer, audience และ JWKS ให้ตรงกับ JWT จริง ตัวอย่างทั่วไปใช้ issuer `https://<project>.supabase.co/auth/v1`, audience `authenticated` และ JWKS `https://<project>.supabase.co/auth/v1/.well-known/jwks.json` ทดสอบว่าผู้ใช้ต่างโปรเจกต์หรือ token หมดอายุถูกปฏิเสธ
-- ใช้ psql, Python 3.10+, uv และ PostgreSQL รุ่นที่รองรับ binary COPY ตรงกัน ตั้ง libpq service ใน ~/.pg_service.conf ชื่อ mv_source และ mv_neon โดยใช้ host ตรง, dbname, user และ TLS แบบ verify-full พร้อม CA ของผู้ให้บริการ เก็บรหัสผ่านใน ~/.pgpass สิทธิ์ 0600 อย่าใส่รหัสผ่าน, URL สำหรับต่อ Postgres หรือ service role key ใน dart-define
-
-## 2. สร้าง schema ปลายทางครั้งเดียว
-
-รันจากราก repo ด้วยเจ้าของฐานปลายทาง ตรวจว่า service ชี้ไปที่ Neon ที่ต้องการก่อน
+1. [เตรียม Neon และสร้างตาราง](setup/NEON_SETUP.md) ถึงขั้นที่ 2 เท่านั้น ถ้าเคยลองสร้างรายการในแอปแล้ว ให้เตรียมฐานว่างอีกฐานสำหรับย้าย
+2. เพิ่มชื่อเชื่อมต่อ Supabase ใน [ไฟล์เดียวกับ Neon](setup/NEON_SETUP.md#database) เช่น `[mv_source_dev]` ใช้บัญชีที่อ่านข้อมูลครบทุกผู้ใช้ได้ ตั้งรหัสผ่านของทั้งสองฐานไว้ใน `~/.pgpass` สิทธิ์ `0600`
+3. ตั้งชื่อเชื่อมต่อใน Terminal ที่จะรันสคริปต์ ตรวจ host และชื่อฐานทั้งสองบรรทัด ถ้าเปิด Terminal ใหม่ ให้ตั้งค่าอีกครั้ง
 
 ```sh
-export MV_SOURCE=mv_source MV_TARGET=mv_neon
+export MV_SOURCE=mv_source_dev
+export MV_TARGET=mv_neon_dev
+PGSERVICE="$MV_SOURCE" psql -X -c '\conninfo'
 PGSERVICE="$MV_TARGET" psql -X -c '\conninfo'
-set -o pipefail
-python3 tool/neon/migration/bootstrap.py | PGSERVICE="$MV_TARGET" psql -X -v ON_ERROR_STOP=1
 ```
 
-[bootstrap.py](../tool/neon/migration/bootstrap.py) ประกอบ SQL จาก migration เดิมจนถึง 20261208120000 ใน transaction เดียว ข้ามส่วน Storage และ has_password เปลี่ยน FK ของ auth.users ไปยัง mv_private.users ที่เก็บ UUID จาก token เท่านั้น คง RLS, trigger และ RPC การเงินไว้ เมื่อมี migration ใหม่ต้องตรวจและอัปเดตสคริปต์ก่อนใช้กับฐานใหม่ สคริปต์นี้ไม่ใช่ incremental upgrade และไม่ต้องรัน supabase db push กับ Neon
-
-## 3. ทดลองนำเข้าและตรวจข้อมูล
-
-คำสั่งต่อไปนี้อ่านข้อมูลจริงจาก service ที่เลือก ใช้ต้นทางและปลายทางสำหรับทดสอบก่อนเสมอ ฐานต้นทางต้องอ่านข้อมูลครบทุกผู้ใช้ได้ ปลายทางต้องว่างและไม่มีผู้ใช้งานระหว่างนำเข้า
+## 2. ทดลองคัดลอกโดยยังไม่บันทึก
 
 ```sh
 uv run tool/neon/migration/transfer.py
 ```
 
-[transfer.py](../tool/neon/migration/transfer.py) อ่าน snapshot เดียวแบบ read-only คัดลอก 16 ตารางด้วย binary COPY ผ่านหน่วยความจำ ตรวจชื่อและชนิดคอลัมน์ รวมทั้ง SHA-256 ของแถวที่เรียงตาม ID ทั้งสองฝั่ง ไม่ส่งออกไฟล์ข้อมูล ไม่ย้ายรหัสผ่านและรูปภาพ ปิด user triggers เฉพาะตอนนำเข้าเพื่อไม่ให้ยอดเงินเปลี่ยนซ้ำ ยังตรวจ foreign keys อยู่ โหมดปกติล็อกตารางปลายทางและเขียนชั่วคราวแล้ว rollback จึงใช้ทรัพยากรและโควตารับส่งข้อมูลด้วย
+แม้เป็นรอบทดลอง สคริปต์จะอ่านข้อมูลทั้งหมด ล็อกตารางปลายทาง และเขียนชั่วคราว จึงใช้โควตารับส่งข้อมูล ระหว่างนี้อย่าเปิดแอปที่ชี้มาฐานปลายทาง
 
-ก่อนบันทึกจริงให้สำรองฐานเดิม ทดสอบกู้คืน ปิดทางเขียนของ client เดิมทุกเวอร์ชันรวมถึงงานเบื้องหลัง และหยุดการลบบัญชีชั่วคราว ตรวจว่าไม่มีคำขอเขียนค้าง จากนั้นรันกับคู่ service ที่ยืนยันแล้ว
+**ผลที่ต้องเห็น** มีคำว่า `verified` ครบ 16 ตาราง แม้บางตารางจะมี 0 แถว และจบด้วย `Dry run rolled back` ตอนนี้ Neon ยังคงว่าง
+
+| ถ้าเห็นข้อความนี้ | วิธีดำเนินการ |
+|---|---|
+| `Run bootstrap on the destination first` | ตรวจว่าชี้ถูกฐานและสร้างตารางสำเร็จแล้ว |
+| `Destination has ownership records` หรือ `is not empty` | ตรวจว่าเคยนำเข้าหรือสร้างรายการแล้วหรือไม่ ใช้ฐานใหม่แทนการล้างฐานเดิม |
+| `Schema mismatch` | เปรียบเทียบชื่อคอลัมน์และชนิดข้อมูลของตารางที่ระบุ |
+| `Verification failed` | หยุดย้าย ตรวจความแตกต่างของข้อมูลและความเข้ากันได้ของ PostgreSQL ทั้งสองฝั่ง |
+
+## 3. บันทึกข้อมูล
+
+ซ้อมขั้นตอนนี้บน dev ให้ครบก่อนใช้กับ production สำหรับ production ให้เปลี่ยนชื่อเชื่อมต่อเป็นคู่ที่เตรียมสำหรับงานจริง แล้วทำขั้น 1–2 ซ้ำ ห้ามใช้ฐาน dev เป็นปลายทางของข้อมูลจริง
+
+ก่อนบันทึกจริง ตรวจให้ครบ
+
+- [ ] สำรองฐานเดิมและทดสอบกู้คืนแล้ว
+- [ ] หยุดการเขียนจากแอปทุกเวอร์ชัน งานเบื้องหลัง และการลบบัญชีชั่วคราว ไม่มีคำขอเขียนค้าง
+- [ ] ตรวจชื่อฐานทั้งคู่ใน Terminal นี้อีกครั้ง และยืนยันว่ารอบทดลองผ่าน
 
 ```sh
 uv run tool/neon/migration/transfer.py --apply
 ```
 
-ต้องเห็น 16 ตาราง verified และ Committed ถ้าพบ schema ต่างกัน, ข้อมูลปลายทางเดิม หรือ checksum ไม่ตรง ให้ตรวจสาเหตุ ห้ามล้างฐานเพื่อบังคับรันซ้ำ ตรวจยอดบัญชี เงินสดพอร์ต ต้นทุน จำนวนธุรกรรม และเวลาในรายการล่าสุดจากผู้ใช้ทดสอบอีกครั้ง
+**ต้องเห็น `verified` ครบ 16 ตารางและ `Committed`** ถ้าการเชื่อมต่อหลุดก่อนเห็นผล ให้ตรวจปลายทางก่อนลองใหม่ อย่ารันซ้ำเพื่อเติมรายการที่เปลี่ยนภายหลัง เครื่องมือนี้รับเฉพาะฐานที่ไม่มีข้อมูล
 
-## 4. ตั้งค่าแอปและการลบบัญชี
+<a id="delete-account"></a>
+## 4. ให้การลบบัญชีครอบคลุมทั้งสองระบบ
 
-คัดลอก [config/neon.example.json](../config/neon.example.json) เป็น config/neon.json ที่ Git ไม่ติดตาม ใส่ HTTPS Data API URL ที่คัดลอกจาก Neon รวมชื่อฐานและ /rest/v1 ตามที่ console ให้มา ปัจจุบันรองรับ host รูปแบบ ep-….apirest.….neon.tech เท่านั้น ใช้ config/dev.json เดิมของ environment เดียวกันสำหรับ Supabase Auth และ Google
+ขั้นนี้แก้การตั้งค่า **Supabase บนคลาวด์** และมีผลกับแอปเวอร์ชันเก่าด้วย ใช้ Supabase CLI ที่ล็อกอินแล้ว ตรวจว่า gateway รองรับกุญแจที่ใช้ลงนาม JWT ของโปรเจกต์
 
-```sh
-flutter run --dart-define-from-file=config/dev.json --dart-define-from-file=config/neon.json
-```
-
-ก่อนเปิดให้ผู้ใช้ใช้งาน ต้องตั้งค่า NEON_DATA_API_URL ฝั่ง Supabase Edge Functions ให้ตรงกับแอป และ deploy ทั้งสอง entrypoints บนโปรเจกต์ที่ถูกต้อง ตัวอย่างเมื่อ export URL สาธารณะไว้ใน shell แล้ว
+กำหนด `PROJECT_REF` เป็นรหัสโปรเจกต์ Supabase และ `NEON_DATA_API_URL` เป็น URL เดียวกับในไฟล์ config ของแอป อย่าใช้ URL ต่อ PostgreSQL ในขั้นนี้
 
 ```sh
 supabase secrets set NEON_DATA_API_URL="${NEON_DATA_API_URL:?missing endpoint}" --project-ref "${PROJECT_REF:?missing ref}"
-supabase functions deploy delete-account --project-ref "$PROJECT_REF"
-supabase functions deploy delete-account-neon --project-ref "$PROJECT_REF"
+supabase functions deploy delete-account --project-ref "${PROJECT_REF:?missing ref}"
+supabase functions deploy delete-account-neon --project-ref "${PROJECT_REF:?missing ref}"
 ```
 
-ตรวจการรองรับ JWT signing key ของ gateway ก่อน deploy ทั้งสองฟังก์ชันตรวจตัวตนกับ Supabase Auth เองด้วย เมื่อมีค่า Neon ฝั่ง server การลบบัญชีผ่าน client เก่าจะลบข้อมูล Neon ด้วย ฝั่ง Neon build ปฏิเสธการลบเมื่อ URL ไม่ตรงกัน RPC remove_neon_profile ลบเฉพาะ UUID ใน JWT และเก็บ UUID ที่ลบไว้ใน mv_private.deleted เพื่อป้องกัน token ที่ยังไม่หมดอายุสร้างข้อมูลใหม่ การลบข้ามสองระบบไม่เป็น transaction เดียว หากลบไฟล์หรือ Auth ล้มเหลวหลัง Neon สำเร็จ ให้ลองลบซ้ำและตรวจทั้งสองระบบ การลบผู้ใช้ตรงจาก Auth dashboard ข้ามขั้นตอนนี้
+เมื่อกำหนด URL ฝั่งเซิร์ฟเวอร์แล้ว ทั้งสองฟังก์ชันจะลบข้อมูลการเงินใน Neon ก่อนลบรูปและบัญชี Supabase ฟังก์ชันสำหรับแอป Neon จะหยุดถ้า URL ไม่ตรงกัน การลบผ่านหน้า Auth Dashboard โดยตรงจะข้ามขั้นตอนลบข้อมูล Neon
 
-## 5. เปิดใช้และย้อนกลับ
+ทดสอบด้วยบัญชีที่สร้างมาเพื่อลบใน dev เท่านั้น หากลบ Neon สำเร็จแต่ลบรูปหรือ Auth ล้มเหลว ข้อมูล Neon จะไม่กลับมาเอง ให้ตรวจทั้งสองระบบและลองลบซ้ำ ระบบเก็บ UUID ที่ลบไว้ใน `mv_private.deleted` เพื่อป้องกัน token เก่าสร้างข้อมูลใหม่
 
-1. ตรวจใน sandbox ด้วยสองบัญชี ทั้งการอ่านข้ามเจ้าของ การบันทึกรายรับรายจ่าย โอนเข้าพอร์ต ซื้อขายหุ้น อัปโหลดรูป ต่อ session และลบบัญชีทดสอบ ตรวจ Network ว่า REST การเงินไป Neon และ has_password ยังไป Supabase
-2. ทดสอบเปิดหลัง idle ทั้งบนเว็บและแอป วัดแยกเวลา auth/user และ Data API แล้วเปรียบเทียบกับระบบเดิม
-3. เมื่อสลับจริงให้บล็อกการเขียนลงตารางการเงินเดิมตลอดช่วงเปลี่ยนผ่าน บังคับอัปเดต client เก่า เก็บสำรองตามระยะเวลาที่กำหนด
-4. หากยังไม่มีการเขียนใหม่บน Neon สามารถกลับไปใช้ build เดิมได้หลังตรวจว่าสองฐานยังตรงกัน ถ้ามีรายการใหม่ ให้หยุดเขียนทั้งสองฝั่งและกระทบยอดก่อนสลับกลับ เครื่องมือนี้รองรับการย้ายไปฐาน Neon ว่างทางเดียว ไม่มี reverse sync
+## 5. ตรวจยอดก่อนเปิดให้ผู้ใช้เขียน
 
-## ตรวจในเครื่อง
+- [ ] [เปิดแอปด้วย config ของ Neon](setup/NEON_SETUP.md#flutter) ใช้บัญชีเดิมตรวจจำนวนรายการ วันเวลาล่าสุด ยอดเงินสดในบัญชีและพอร์ต รวมทั้งต้นทุนหุ้น เทียบกับต้นทาง
+- [ ] ทดสอบใน dev ด้วยสองบัญชี ทั้งการแยกข้อมูล การโอนเข้าพอร์ต ซื้อขายหุ้น อัปโหลดรูป ต่ออายุการล็อกอิน และลบบัญชีทดสอบ
+- [ ] เตรียมให้ทุกอุปกรณ์ใช้เวอร์ชันใหม่ ปิดทางเขียนข้อมูลการเงินลง Supabase เดิมต่อไป เพื่อป้องกันรายการแยกกันอยู่สองฐาน
+
+**ถ้าต้องย้อนกลับ** และยังไม่มีการเขียนใหม่ใน Neon ให้ตรวจว่าข้อมูลทั้งสองฐานยังตรงกันก่อนกลับไปใช้ build เดิม ตรวจปลายทางลบบัญชีในขั้น 4 ด้วย หากมีรายการใหม่แล้ว ให้หยุดเขียนทั้งสองฝั่งและกระทบยอดก่อน เครื่องมือไม่มีคำสั่งย้ายกลับอัตโนมัติ
+
+## สำหรับผู้ดูแลสคริปต์
+
+[bootstrap.py](../tool/neon/migration/bootstrap.py) ใช้ migration จนถึง `20261208120000` และหยุดเมื่อพบรุ่นใหม่ ต้องตรวจสคริปต์ก่อนใช้กับรุ่นถัดไป ฐาน Neon ใช้ `mv_private.users` เก็บ UUID แทนการอ้างถึง `auth.users` ส่วน Storage และ `has_password` อยู่ที่ Supabase
+
+[transfer.py](../tool/neon/migration/transfer.py) อ่านข้อมูลจากต้นทาง ณ เวลาเดียวกัน ส่งผ่านหน่วยความจำด้วย binary COPY และตรวจ SHA-256 หลังเรียงตาม ID สคริปต์ปิด trigger ที่คำนวณยอดและอัปเดตเวลาซิงค์ชั่วคราวเพื่อป้องกันยอดซ้ำ แต่ยังตรวจ foreign key อยู่
+
+ทดสอบในเครื่องด้วย PostgreSQL 16, uv, Deno และ Flutter คำสั่งเหล่านี้ใช้ข้อมูลจำลอง การตรวจ JWT จริงต้องทำแยกบน dev
 
 ```sh
 bash tool/neon/test_local.sh
@@ -84,5 +98,3 @@ deno check supabase/functions/delete-account/index.ts supabase/functions/delete-
 deno test tool/neon/delete_test.ts
 ./tool/verify.sh
 ```
-
-การทดสอบ PostgreSQL ใช้ฐานชั่วคราวและจำลอง auth.uid() การทดสอบ HTTP ใช้ mock จึงยังต้องตรวจ JWT และ API จริงก่อน release

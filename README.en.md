@@ -24,7 +24,7 @@ Money Vibe is a personal finance Flutter application designed to be simple yet p
 - **Framework**: Flutter / Dart (`sdk: ^3.10.0`)
 - **State Management**: Provider
 - **Architecture**: Repository Pattern (Cloud-First)
-- **Database & Auth**: Supabase by default, with [optional Neon financial storage](docs/neon-migration.md) and Supabase Auth
+- **Database & Auth**: Supabase by default, with [optional Neon financial storage](docs/setup/NEON_SETUP.md) and Supabase Auth
 - **Navigation**: GoRouter
 - **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Supabase Storage (Icons/Logos)
 - **Charts**: fl_chart
@@ -101,6 +101,7 @@ OpenSpec (Proposal / Specs / Design / Tasks)
    - See [SUPABASE_SETUP.md](docs/setup/SUPABASE_SETUP.md) for detailed instructions.
 
 3. **Run App**:
+   - For Neon, follow [app setup](docs/setup/NEON_SETUP.md), [data transfer](docs/neon-migration.md) or [latency testing](docs/neon.md). These guides are in Thai.
    - Launch with your environment config, e.g. `flutter run --flavor dev --dart-define-from-file=config/dev.json` (Android/iOS require matching `--flavor dev|prod`; web does not).
    - Sign up or sign in to begin using the app.
 

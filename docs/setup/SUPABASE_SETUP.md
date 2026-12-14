@@ -59,6 +59,8 @@
 หลังจาก deploy แล้ว แอปจะ mirror โลโก้จาก Finnhub มาเก็บใน `stock-logos/{user_id}/` อัตโนมัติ และใช้ public URL ของ Supabase แทน (function รับเฉพาะผู้ใช้ที่ login แล้ว และดึงได้เฉพาะ host ของ Finnhub)
 
 ### Edge Function สำหรับลบบัญชี
+> ถ้าใช้ Neon ต้อง [ตั้งค่าฟังก์ชันลบบัญชีทั้งสองตัว](../neon-migration.md#delete-account) เพื่อให้ลบข้อมูลการเงินใน Neon ด้วย
+
 สร้าง Edge Function ชื่อ `delete-account` จากไฟล์ `supabase/functions/delete-account/index.ts` (ใช้ env ชุดเดียวกัน) แอปเรียกใช้จากเมนู ตั้งค่า → ลบบัญชี
 
 ### ความปลอดภัย:
