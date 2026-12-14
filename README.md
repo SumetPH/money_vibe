@@ -4,13 +4,13 @@
 
 **ภาษาไทย** | [English](README.en.md)
 
-Money Vibe คือแอป Flutter สำหรับจัดการการเงินส่วนบุคคลที่เน้นความเรียบง่าย แต่ทรงพลัง รองรับการใช้งานแบบ **Online-First (Supabase)** เพื่อให้ข้อมูลซิงค์ตรงกันทุกอุปกรณ์แบบ Real-time พร้อมการจัดการพอร์ตการลงทุนที่ครบวงจร โดยพัฒนาด้วยกระบวนการ **AI + Spec-Driven Development** ที่มีกติกา การตรวจดีไซน์ และชุดทดสอบอัตโนมัติกำกับทุกการเปลี่ยนแปลง
+Money Vibe คือแอป Flutter สำหรับจัดการการเงินส่วนบุคคลที่เน้นความเรียบง่าย แต่ทรงพลัง รองรับการใช้งานแบบ **Online-First (PostgreSQL)** เพื่อให้ข้อมูลซิงค์ตรงกันทุกอุปกรณ์แบบ Real-time พร้อมการจัดการพอร์ตการลงทุนที่ครบวงจร โดยพัฒนาด้วยกระบวนการ **AI + Spec-Driven Development** ที่มีกติกา การตรวจดีไซน์ และชุดทดสอบอัตโนมัติกำกับทุกการเปลี่ยนแปลง
 
-[ทดลองวัดความเร็ว Neon Data API ด้วยข้อมูลจำลอง](docs/neon.md)
+[ย้ายฐานข้อมูลการเงินไป Neon](docs/neon-migration.md) · [วัดความเร็วด้วยข้อมูลจำลอง](docs/neon.md)
 
 ## ฟีเจอร์หลัก
 
-- **Cloud-First Architecture**: ข้อมูลซิงค์อัตโนมัติข้ามทุกอุปกรณ์ผ่าน Supabase
+- **Cloud-First Architecture**: ข้อมูลซิงค์อัตโนมัติข้ามทุกอุปกรณ์ผ่าน Supabase หรือ Neon
 - **Financial Tracking**: จัดการบัญชีเงินสด, ธนาคาร, และบัตรเครดิต
 - **Smart Transactions**: บันทึกรายรับ-รายจ่าย พร้อมระบบโอนเงินและชำระหนี้สิน
 - **Portfolio & Stocks**: ติดตามราคาหุ้นสหรัฐฯ อัตโนมัติ (Finnhub, ใช้ API key ของผู้ใช้) และจัดการพอร์ตการลงทุน (พอร์ตหุ้นไทยกรอกราคาเอง)
@@ -26,7 +26,7 @@ Money Vibe คือแอป Flutter สำหรับจัดการกา
 - **Framework**: Flutter / Dart (`sdk: ^3.10.0`)
 - **State Management**: Provider
 - **Architecture**: Repository Pattern (Cloud-First)
-- **Database & Auth**: Supabase
+- **Database & Auth**: Supabase เป็นค่าเริ่มต้น เลือก Neon Data API สำหรับข้อมูลการเงินได้ โดยยังใช้ Supabase Auth
 - **Navigation**: GoRouter
 - **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Supabase Storage (Icons/Logos)
 - **Charts**: fl_chart
@@ -144,7 +144,7 @@ flutter test                                       # รัน unit และ wi
 - **Dark Mode**: ทุก UI Component ต้องรองรับทั้ง Light และ Dark Mode ตาม [`docs/design.md`](docs/design.md)
 - **Coloring**: ใช้สีจาก `AppColors` เท่านั้น ห้าม Hard-code
 - **DateTime**: ใช้เวลา Local ตามเครื่องผู้ใช้เสมอ (ISO8601)
-- **No SQLite**: แอปทำงานบน Supabase เท่านั้น ไม่ต้อง implement logic สำหรับ local database
+- **No SQLite**: แอปใช้ PostgreSQL บน Supabase หรือ Neon ไม่ต้อง implement logic สำหรับ local database
 - **Risk-Based Testing & Verification**: เพิ่ม/อัปเดต unit test ใน [`test/`](test/) เมื่อแก้ business logic, service, `Provider`, การคำนวณ, serialization หรือ edge cases และต้องผ่าน `./tool/verify.sh` (exit `0`) ก่อนส่งงาน
 
 รายละเอียดเพิ่มเติมดูได้ที่ [`AGENTS.md`](AGENTS.md)

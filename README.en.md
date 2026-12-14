@@ -4,11 +4,11 @@
 
 [ภาษาไทย](README.md) | **English**
 
-Money Vibe is a personal finance Flutter application designed to be simple yet powerful, built on an **Online-First (Supabase)** architecture for real-time multi-device sync and comprehensive investment portfolio tracking. The repository follows a disciplined **AI + Spec-Driven Development** workflow with explicit governance rules, design-system checks, and an automated verification gate.
+Money Vibe is a personal finance Flutter application designed to be simple yet powerful, built on an **Online-First (PostgreSQL)** architecture for real-time multi-device sync and comprehensive investment portfolio tracking. The repository follows a disciplined **AI + Spec-Driven Development** workflow with explicit governance rules, design-system checks, and an automated verification gate.
 
 ## Key Features
 
-- **Cloud-First Architecture**: Automatic cross-device sync backed by Supabase
+- **Cloud-First Architecture**: Automatic cross-device sync backed by Supabase or Neon
 - **Financial Tracking**: Manage cash, bank accounts, and credit cards
 - **Smart Transactions**: Income/expense logging with transfers and credit card/debt repayments
 - **Portfolio & Stocks**: Automated US stock pricing (Finnhub with user-provided API key) and manual price tracking for Thai stock portfolios
@@ -24,7 +24,7 @@ Money Vibe is a personal finance Flutter application designed to be simple yet p
 - **Framework**: Flutter / Dart (`sdk: ^3.10.0`)
 - **State Management**: Provider
 - **Architecture**: Repository Pattern (Cloud-First)
-- **Database & Auth**: Supabase
+- **Database & Auth**: Supabase by default, with [optional Neon financial storage](docs/neon-migration.md) and Supabase Auth
 - **Navigation**: GoRouter
 - **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Supabase Storage (Icons/Logos)
 - **Charts**: fl_chart
@@ -140,7 +140,7 @@ Platform build scripts are available under `scripts/`:
 - **Dark Mode**: All UI components must support both Light and Dark Mode per [`docs/design.md`](docs/design.md).
 - **Coloring**: Use `AppColors` tokens only; no hard-coded hex colors.
 - **DateTime**: Store and compute dates in local device time (ISO8601 without manual timezone shifting).
-- **No SQLite**: All persistence runs on Supabase (plus local startup cache); do not reintroduce SQLite.
+- **No SQLite**: Financial data lives on Supabase or Neon with separate local startup snapshots.
 - **Risk-Based Testing & Verification**: Add or update unit tests in [`test/`](test/) when modifying business logic, services, providers, calculations, serialization, or edge cases, and ensure `./tool/verify.sh` exits `0` before hand-off.
 
 See [`AGENTS.md`](AGENTS.md) for full engineering guidelines.

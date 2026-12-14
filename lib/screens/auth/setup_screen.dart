@@ -66,7 +66,7 @@ class SetupScreen extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'ยังไม่พบค่า Supabase ของ build นี้',
+                            'ตรวจสอบการตั้งค่าฐานข้อมูลของ build นี้',
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,

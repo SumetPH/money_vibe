@@ -9,7 +9,7 @@ class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
 
   SupabaseCategoryAdapter(this.repo);
 
-  SupabaseClient get client => repo.client;
+  PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
 
   void _requireAuth() {

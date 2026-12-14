@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' hide Category;
 
+import 'database_manager.dart';
 import '../models/account.dart';
 import '../models/budget.dart';
 import '../models/category.dart';
@@ -61,11 +62,16 @@ class StartupCacheService {
   static const _categoriesFileName = 'categories.json';
   static const _budgetsFileName = 'budgets.json';
 
-  static final StartupCacheService instance = StartupCacheService();
+  static final StartupCacheService instance = StartupCacheService(
+    namespace: DatabaseManager().config?.neon?.namespace,
+  );
 
   final StartupCacheStorage _storage;
+  final String? namespace;
+  String _key(String userId) =>
+      namespace == null ? userId : '${namespace}_$userId';
 
-  StartupCacheService({StartupCacheStorage? storage})
+  StartupCacheService({StartupCacheStorage? storage, this.namespace})
     : _storage = storage ?? storage_factory.createStartupCacheStorage();
 
   Future<CachedAccountsSnapshot?> readAccounts(String userId) {
@@ -114,7 +120,7 @@ class StartupCacheService {
   Future<CachedTransactionsSnapshot?> readTransactions(String userId) async {
     if (userId.isEmpty) return null;
     try {
-      final raw = await _storage.readText(userId, _transactionsFileName);
+      final raw = await _storage.readText(_key(userId), _transactionsFileName);
       if (raw == null || raw.isEmpty) return null;
 
       final result = await compute(_decodeTransactionsPayload, (
@@ -147,7 +153,7 @@ class StartupCacheService {
         syncedAtIso: syncedAt?.toIso8601String(),
         transactions: List<AppTransaction>.of(transactions),
       ));
-      await _storage.writeText(userId, _transactionsFileName, encoded);
+      await _storage.writeText(_key(userId), _transactionsFileName, encoded);
     } catch (e) {
       debugPrint(
         '[StartupCacheService] Failed to write transactions cache: $e',
@@ -226,7 +232,7 @@ class StartupCacheService {
   }) async {
     if (userId.isEmpty) return null;
     try {
-      final raw = await _storage.readText(userId, fileName);
+      final raw = await _storage.readText(_key(userId), fileName);
       if (raw == null || raw.isEmpty) return null;
 
       final decoded = jsonDecode(raw);
@@ -234,7 +240,7 @@ class StartupCacheService {
         throw FormatException('Invalid $label cache root');
       }
       if (decoded['version'] != schemaVersion || decoded['userId'] != userId) {
-        await _storage.deleteFile(userId, fileName);
+        await _storage.deleteFile(_key(userId), fileName);
         return null;
       }
 
@@ -276,7 +282,7 @@ class StartupCacheService {
         'syncedAt': syncedAt?.toIso8601String(),
         ...fields,
       };
-      await _storage.writeText(userId, fileName, jsonEncode(payload));
+      await _storage.writeText(_key(userId), fileName, jsonEncode(payload));
     } catch (e) {
       debugPrint('[StartupCacheService] Failed to write $label cache: $e');
     }
@@ -285,7 +291,7 @@ class StartupCacheService {
   Future<void> clearUserCache(String userId) async {
     if (userId.isEmpty) return;
     try {
-      await _storage.clearUser(userId);
+      await _storage.clearUser(_key(userId));
     } catch (e) {
       debugPrint('[StartupCacheService] Failed to clear user cache: $e');
     }
@@ -293,7 +299,7 @@ class StartupCacheService {
 
   Future<void> _safeDeleteFile(String userId, String fileName) async {
     try {
-      await _storage.deleteFile(userId, fileName);
+      await _storage.deleteFile(_key(userId), fileName);
     } catch (e) {
       debugPrint('[StartupCacheService] Failed to delete $fileName: $e');
     }

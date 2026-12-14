@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'neon_config.dart';
 
 enum AppEnvironment {
   dev,
@@ -70,17 +71,31 @@ class AppConfig {
     'SUPABASE_ANON_KEY',
   );
 
+  final NeonConfig? neon;
   final AppEnvironment environment;
   final String supabaseUrl;
   final String supabaseAnonKey;
 
   const AppConfig._({
     required this.environment,
+    required this.neon,
     required this.supabaseUrl,
     required this.supabaseAnonKey,
   });
 
   static AppConfig fromEnvironment() {
+    final NeonConfig? neon;
+    try {
+      neon = NeonConfig.parse(
+        const String.fromEnvironment(
+          'DATABASE_BACKEND',
+          defaultValue: 'supabase',
+        ),
+        const String.fromEnvironment('NEON_DATA_API_URL'),
+      );
+    } on FormatException catch (e) {
+      throw AppConfigException(e.message);
+    }
     final environment = AppEnvironment.fromName(_environment);
     final supabaseUrl = _normalizeUrl(_supabaseUrl);
     final supabaseAnonKey = _supabaseAnonKey.trim();
@@ -105,6 +120,7 @@ class AppConfig {
 
     return AppConfig._(
       environment: environment,
+      neon: neon,
       supabaseUrl: supabaseUrl!,
       supabaseAnonKey: supabaseAnonKey,
     );

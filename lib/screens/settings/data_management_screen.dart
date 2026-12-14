@@ -109,7 +109,9 @@ class _DataManagementScreenState extends State<DataManagementScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('คุณต้องการล้างข้อมูลทั้งหมดใน Supabase หรือไม่?'),
+          const Text(
+            'คุณต้องการล้างข้อมูลทั้งหมดในฐานข้อมูลที่ใช้อยู่ หรือไม่?',
+          ),
           const SizedBox(height: 12),
           Container(
             width: double.infinity,

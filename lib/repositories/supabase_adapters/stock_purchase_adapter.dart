@@ -9,7 +9,7 @@ class SupabaseStockPurchaseAdapter implements StockPurchaseRepositoryInterface {
 
   SupabaseStockPurchaseAdapter(this.repo);
 
-  SupabaseClient get client => repo.client;
+  PostgrestClient get client => repo.client;
 
   String get _userId {
     final userId = repo.currentUserId;

@@ -28,6 +28,17 @@ void main() {
     }
   });
 
+  test('Neon snapshots stay isolated from the same Supabase subject', () async {
+    final neon = StartupCacheService(storage: storage, namespace: 'neon_test');
+    await cacheService.writeBudgets(userId: 'u', budgets: []);
+    expect(await neon.readBudgets('u'), isNull);
+    await neon.writeBudgets(userId: 'u', budgets: []);
+    expect(await neon.readBudgets('u'), isNotNull);
+    await neon.clearUserCache('u');
+    expect(await neon.readBudgets('u'), isNull);
+    expect(await cacheService.readBudgets('u'), isNotNull);
+  });
+
   test('round-trips accounts and holdings with syncedAt', () async {
     final syncedAt = DateTime.utc(2026, 12, 1, 4, 30, 15);
     final account = Account(

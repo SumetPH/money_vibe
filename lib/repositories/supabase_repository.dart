@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/supabase_retry_http_client.dart';
+import '../config/neon_config.dart';
+import '../services/neon_http_client.dart';
 import 'database_repository.dart';
 import '../models/account.dart';
 import '../models/category.dart';
@@ -43,6 +45,9 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
   final String supabaseUrl;
   final String supabaseAnonKey;
 
+  final NeonConfig? neon;
+  NeonHttpClient? _transport;
+  PostgrestClient? _neonRest;
   SupabaseClient? _client;
   bool _initialized = false;
 
@@ -60,15 +65,22 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
   late final _cashFlowAdapter = SupabaseCashFlowAdapter(this);
 
   SupabaseRepository({
+    this.neon,
     required this.supabaseUrl,
     required this.supabaseAnonKey,
   });
 
-  SupabaseClient get client {
+  PostgrestClient get client {
     if (_client == null) {
       throw StateError('Supabase not initialized. Call init() first.');
     }
-    return _client!;
+    final target = neon;
+    if (target == null) return _client!.rest;
+    return _neonRest ??= PostgrestClient(
+      target.endpoint.toString(),
+      httpClient: _transport = NeonHttpClient.forAuth(target, _client!.auth),
+      retryEnabled: false,
+    );
   }
 
   /// ดึง user_id ของผู้ใช้ปัจจุบัน
@@ -79,7 +91,7 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
   bool get isAuthenticated => currentUserId != null;
 
   @override
-  String get name => 'Supabase';
+  String get name => neon == null ? 'Supabase' : 'Neon';
 
   @override
   Future<void> init() async {
@@ -127,6 +139,10 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
   Future<void> close() async {
     // Supabase singleton pattern, no explicit close needed
     _initialized = false;
+    _transport?.close();
+    await _neonRest?.dispose();
+    _neonRest = null;
+    _transport = null;
     _client = null;
   }
 

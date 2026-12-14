@@ -1,0 +1,4 @@
+{
+  "DATABASE_BACKEND": "neon",
+  "NEON_DATA_API_URL": "https://ep-example.apirest.ap-southeast-1.aws.neon.tech/neondb/rest/v1"
+}

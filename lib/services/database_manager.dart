@@ -3,10 +3,10 @@ import '../config/app_config.dart';
 import '../repositories/database_repository.dart';
 import '../repositories/supabase_repository.dart';
 
-/// Service สำหรับจัดการ Database - Supabase Only
+/// Service สำหรับจัดการ Database - Supabase Auth with a selectable PostgREST backend
 ///
 /// ออกแบบสำหรับ Multi-device usage:
-/// - ข้อมูลอยู่บน Supabase (Cloud)
+/// - ข้อมูลอยู่บนฐานข้อมูลที่เลือกตอน build
 /// - ตรงกันทุก device แบบ real-time
 /// - ไม่มี SQLite (ไม่ต้อง sync, ไม่ต้อง migration)
 class DatabaseManager extends ChangeNotifier {
@@ -51,11 +51,12 @@ class DatabaseManager extends ChangeNotifier {
       _config = config;
       _repository = SupabaseRepository(
         supabaseUrl: config.supabaseUrl,
+        neon: config.neon,
         supabaseAnonKey: config.supabaseAnonKey,
       );
       await _repository!.init();
       debugPrint(
-        '[DatabaseManager] Connected to Supabase (${config.environmentName})',
+        '[DatabaseManager] Connected to ${_repository!.name} (${config.environmentName})',
       );
 
       _error = null;

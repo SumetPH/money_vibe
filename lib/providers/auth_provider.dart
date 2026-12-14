@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/database_manager.dart';
 import '../services/google_auth_service.dart';
 import '../services/startup_cache_service.dart';
 import '../utils/web_redirect.dart';
@@ -575,7 +576,15 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
 
-      await client.functions.invoke(_deleteAccountFunction);
+      final neon = DatabaseManager().config?.neon;
+      if (neon == null) {
+        await client.functions.invoke(_deleteAccountFunction);
+      } else {
+        await client.functions.invoke(
+          'delete-account-neon',
+          body: {'endpoint': neon.endpoint.toString()},
+        );
+      }
       // ลบ session ในเครื่อง; user ฝั่ง server ถูกลบไปแล้วจึงไม่ต้องเรียก global sign out
       await client.auth.signOut(scope: SignOutScope.local);
       _user = null;
