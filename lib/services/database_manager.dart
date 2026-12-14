@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../config/app_config.dart';
+import 'neon_session.dart';
 import '../repositories/database_repository.dart';
-import '../repositories/supabase_repository.dart';
+import '../repositories/neon_repository.dart';
 
-/// Service สำหรับจัดการ Database - Supabase Auth with a selectable PostgREST backend
+/// Service สำหรับจัดการ Database - Neon Auth and Data API
 ///
 /// ออกแบบสำหรับ Multi-device usage:
 /// - ข้อมูลอยู่บนฐานข้อมูลที่เลือกตอน build
@@ -16,6 +17,7 @@ class DatabaseManager extends ChangeNotifier {
 
   DatabaseRepository? _repository;
   AppConfig? _config;
+  NeonSession? session;
   bool _isLoading = false;
   String? _error;
 
@@ -49,11 +51,8 @@ class DatabaseManager extends ChangeNotifier {
     try {
       final config = AppConfig.fromEnvironment();
       _config = config;
-      _repository = SupabaseRepository(
-        supabaseUrl: config.supabaseUrl,
-        neon: config.neon,
-        supabaseAnonKey: config.supabaseAnonKey,
-      );
+      session = NeonSession(config.neon);
+      _repository = NeonRepository(neon: config.neon, session: session!);
       await _repository!.init();
       debugPrint(
         '[DatabaseManager] Connected to ${_repository!.name} (${config.environmentName})',

@@ -1,13 +1,13 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/account.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการข้อมูลบัญชี (Account) บน Supabase
-class SupabaseAccountAdapter implements AccountRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการข้อมูลบัญชี (Account) บน Neon
+class NeonAccountAdapter implements AccountRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseAccountAdapter(this.repo);
+  NeonAccountAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -18,7 +18,7 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _accountToSupabase(Account account) {
+  Map<String, dynamic> _accountToNeon(Account account) {
     return {
       'id': account.id,
       'user_id': currentUserId,
@@ -29,7 +29,7 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
       'start_date': account.startDate.toIso8601String(),
       'icon': account.icon.codePoint,
       'icon_url': account.iconUrl,
-      'color': SupabaseRepository.colorToSupabase(account.color.toARGB32()),
+      'color': NeonRepository.colorToNeon(account.color.toARGB32()),
       'exclude_from_net_worth': account.excludeFromNetWorth ? 1 : 0,
       'is_hidden': account.isHidden ? 1 : 0,
       'sort_order': account.sortOrder,
@@ -43,10 +43,10 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
     };
   }
 
-  Account _accountFromSupabase(Map<String, dynamic> row) {
+  Account _accountFromNeon(Map<String, dynamic> row) {
     final normalized = Map<String, dynamic>.from(row);
     if (normalized['color'] is int) {
-      normalized['color'] = SupabaseRepository.colorFromSupabase(
+      normalized['color'] = NeonRepository.colorFromNeon(
         normalized['color'] as int,
       );
     }
@@ -65,14 +65,14 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('sort_order');
-    return (response as List).map((row) => _accountFromSupabase(row)).toList();
+    return (response as List).map((row) => _accountFromNeon(row)).toList();
   }
 
   @override
   Future<void> insertAccount(Account account) async {
     _requireAuth();
     repo.log('Inserting account: ${account.id} for user: $currentUserId');
-    await client.from('accounts').insert(_accountToSupabase(account));
+    await client.from('accounts').insert(_accountToNeon(account));
   }
 
   @override
@@ -81,7 +81,7 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
     repo.log('Updating account: ${account.id} for user: $currentUserId');
     await client
         .from('accounts')
-        .update(_accountToSupabase(account))
+        .update(_accountToNeon(account))
         .eq('id', account.id)
         .eq('user_id', currentUserId!);
   }
@@ -146,7 +146,7 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
     _requireAuth();
     await client
         .from('accounts')
-        .upsert(accounts.map(_accountToSupabase).toList(), onConflict: 'id');
+        .upsert(accounts.map(_accountToNeon).toList(), onConflict: 'id');
   }
 
   @override
@@ -210,7 +210,7 @@ class SupabaseAccountAdapter implements AccountRepositoryInterface {
 
     await repo.batchInsert(
       'accounts',
-      accounts.map((a) => _accountToSupabase(a)).toList(),
+      accounts.map((a) => _accountToNeon(a)).toList(),
     );
   }
 }

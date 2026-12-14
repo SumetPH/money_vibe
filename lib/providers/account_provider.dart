@@ -1145,7 +1145,7 @@ class AccountProvider extends ChangeNotifier {
     list.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     notifyListeners();
 
-    // Fire all Supabase updates in parallel
+    // Fire all Neon updates in parallel
     await Future.wait(
       holdings.map(
         (h) => _db.updateHolding(h).catchError((e) {

@@ -63,7 +63,7 @@ class StartupCacheService {
   static const _budgetsFileName = 'budgets.json';
 
   static final StartupCacheService instance = StartupCacheService(
-    namespace: DatabaseManager().config?.neon?.namespace,
+    namespace: DatabaseManager().config?.neon.namespace,
   );
 
   final StartupCacheStorage _storage;

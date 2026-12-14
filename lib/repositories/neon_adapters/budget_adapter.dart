@@ -1,14 +1,14 @@
 import 'dart:convert';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/budget.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการข้อมูลงบประมาณ (Budget) บน Supabase
-class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการข้อมูลงบประมาณ (Budget) บน Neon
+class NeonBudgetAdapter implements BudgetRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseBudgetAdapter(this.repo);
+  NeonBudgetAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -19,7 +19,7 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _budgetToSupabase(Budget budget) {
+  Map<String, dynamic> _budgetToNeon(Budget budget) {
     return {
       'id': budget.id,
       'user_id': currentUserId,
@@ -27,7 +27,7 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
       'amount': budget.amount,
       'category_ids': jsonEncode(budget.categoryIds),
       'icon': budget.icon.codePoint,
-      'color': SupabaseRepository.colorToSupabase(budget.color.toARGB32()),
+      'color': NeonRepository.colorToNeon(budget.color.toARGB32()),
       'sort_order': budget.sortOrder,
       'group_name': budget.groupName,
       'budget_type': budget.type.name,
@@ -35,10 +35,10 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
     };
   }
 
-  Budget _budgetFromSupabase(Map<String, dynamic> row) {
+  Budget _budgetFromNeon(Map<String, dynamic> row) {
     final normalized = Map<String, dynamic>.from(row);
     if (normalized['color'] is int) {
-      normalized['color'] = SupabaseRepository.colorFromSupabase(
+      normalized['color'] = NeonRepository.colorFromNeon(
         normalized['color'] as int,
       );
     }
@@ -54,14 +54,14 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('sort_order');
-    return (response as List).map((row) => _budgetFromSupabase(row)).toList();
+    return (response as List).map((row) => _budgetFromNeon(row)).toList();
   }
 
   @override
   Future<void> insertBudget(Budget budget) async {
     _requireAuth();
     repo.log('Inserting budget: ${budget.id} for user: $currentUserId');
-    await client.from('budgets').insert(_budgetToSupabase(budget));
+    await client.from('budgets').insert(_budgetToNeon(budget));
   }
 
   @override
@@ -70,7 +70,7 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
     repo.log('Updating budget: ${budget.id} for user: $currentUserId');
     await client
         .from('budgets')
-        .update(_budgetToSupabase(budget))
+        .update(_budgetToNeon(budget))
         .eq('id', budget.id)
         .eq('user_id', currentUserId!);
   }
@@ -83,7 +83,7 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
     repo.log('Updating ${budgets.length} budgets for user: $currentUserId');
     await client
         .from('budgets')
-        .upsert(budgets.map(_budgetToSupabase).toList(), onConflict: 'id');
+        .upsert(budgets.map(_budgetToNeon).toList(), onConflict: 'id');
   }
 
   @override
@@ -137,7 +137,7 @@ class SupabaseBudgetAdapter implements BudgetRepositoryInterface {
     );
     await repo.batchInsert(
       'budgets',
-      budgets.map((b) => _budgetToSupabase(b)).toList(),
+      budgets.map((b) => _budgetToNeon(b)).toList(),
     );
   }
 }

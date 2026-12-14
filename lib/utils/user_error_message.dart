@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/neon_session.dart';
 
 final _thaiCharacters = RegExp(r'[฀-๿]');
 
@@ -20,7 +20,7 @@ String userErrorMessage(Object error, {required String action}) {
   if (_isNetworkError(error)) {
     return '$actionไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต';
   }
-  if (error is AuthException) {
+  if (error is NeonAuthError) {
     return 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';
   }
   return '$actionไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';

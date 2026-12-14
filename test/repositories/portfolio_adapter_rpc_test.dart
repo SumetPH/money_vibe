@@ -2,10 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:money_vibe/models/stock_holding.dart';
 import 'package:money_vibe/models/stock_purchase.dart';
 import 'package:money_vibe/models/stock_trade.dart';
-import 'package:money_vibe/repositories/supabase_adapters/portfolio_adapter.dart';
+import 'package:money_vibe/repositories/neon_adapters/portfolio_adapter.dart';
 
 void main() {
-  group('SupabasePortfolioAdapter RPC payload builders', () {
+  group('NeonPortfolioAdapter RPC payload builders', () {
     test('buildMarketDataPayload serializes minimal market fields', () {
       final holdings = [
         StockHolding(
@@ -21,7 +21,7 @@ void main() {
         ),
       ];
 
-      final payload = SupabasePortfolioAdapter.buildMarketDataPayload(holdings);
+      final payload = NeonPortfolioAdapter.buildMarketDataPayload(holdings);
       expect(payload, [
         {
           'id': 'h-1',
@@ -62,7 +62,7 @@ void main() {
           sortOrder: 10,
         );
 
-        final params = SupabasePortfolioAdapter.buildStockBuyRpcParams(
+        final params = NeonPortfolioAdapter.buildStockBuyRpcParams(
           purchase: purchase,
           holding: holding,
           isNewHolding: false,
@@ -96,7 +96,7 @@ void main() {
         createdAt: soldAt,
       );
 
-      final params = SupabasePortfolioAdapter.buildStockSellRpcParams(
+      final params = NeonPortfolioAdapter.buildStockSellRpcParams(
         trade: trade,
         holdingId: 'h-1',
         isFullSell: false,
@@ -119,7 +119,7 @@ void main() {
     test(
       'parseSyncTimestampsResponse parses valid ISO timestamps and ignores nulls/invalid',
       () {
-        final parsed = SupabasePortfolioAdapter.parseSyncTimestampsResponse({
+        final parsed = NeonPortfolioAdapter.parseSyncTimestampsResponse({
           'accounts': '2026-12-08T07:05:00.123Z',
           'portfolio': '2026-12-08T07:05:01.456Z',
           'empty': null,
@@ -131,10 +131,7 @@ void main() {
         expect(parsed.keys, isNot(contains('bad')));
         expect(parsed['accounts'], DateTime.utc(2026, 12, 8, 7, 5, 0, 123));
         expect(parsed['portfolio'], DateTime.utc(2026, 12, 8, 7, 5, 1, 456));
-        expect(
-          SupabasePortfolioAdapter.parseSyncTimestampsResponse(null),
-          isEmpty,
-        );
+        expect(NeonPortfolioAdapter.parseSyncTimestampsResponse(null), isEmpty);
       },
     );
   });

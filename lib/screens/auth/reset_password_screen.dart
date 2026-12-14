@@ -20,7 +20,7 @@ class ResetPasswordScreen extends StatefulWidget {
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   static const _minPasswordLength = 8;
-  // Supabase ตั้งความยาว OTP ได้ 6–10 หลัก (ค่าเริ่มต้น 6)
+  // Neon ตั้งความยาว OTP ได้ 6–10 หลัก (ค่าเริ่มต้น 6)
   static const _minCodeLength = 6;
   static const _maxCodeLength = 10;
 

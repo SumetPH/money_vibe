@@ -26,14 +26,13 @@ class _SettingsPasswordSheetState extends State<SettingsPasswordSheet> {
   final _current = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
-  final _nonce = TextEditingController();
-  bool _showNonce = false;
+
   bool _obscure = true;
   String? _error;
 
   @override
   void dispose() {
-    for (final controller in [_current, _password, _confirm, _nonce]) {
+    for (final controller in [_current, _password, _confirm]) {
       controller.dispose();
     }
     super.dispose();
@@ -44,10 +43,7 @@ class _SettingsPasswordSheetState extends State<SettingsPasswordSheet> {
     final auth = context.read<AuthProvider>();
     final success = auth.hasPassword
         ? await auth.changePassword(_current.text, _password.text)
-        : await auth.setPassword(
-            _password.text,
-            nonce: _showNonce ? _nonce.text.trim() : null,
-          );
+        : await auth.setPassword(_password.text);
     if (!mounted) return;
     if (success) {
       TextInput.finishAutofillContext();
@@ -58,7 +54,6 @@ class _SettingsPasswordSheetState extends State<SettingsPasswordSheet> {
     } else {
       setState(() {
         _error = auth.error;
-        _showNonce = auth.requiresPasswordNonce;
       });
     }
   }
@@ -142,35 +137,6 @@ class _SettingsPasswordSheetState extends State<SettingsPasswordSheet> {
                     validator: (v) =>
                         v != _password.text ? 'รหัสผ่านไม่ตรงกัน' : null,
                   ),
-                  if (_showNonce) ...[
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _nonce,
-                      enabled: !auth.isLoading,
-                      keyboardType: TextInputType.number,
-                      autofillHints: const [AutofillHints.oneTimeCode],
-                      decoration: const InputDecoration(
-                        labelText: 'รหัสยืนยันทางอีเมล',
-                      ),
-                      validator: (v) => v == null || v.trim().isEmpty
-                          ? 'กรุณากรอกรหัสยืนยัน'
-                          : null,
-                    ),
-                    TextButton(
-                      onPressed: auth.isLoading
-                          ? null
-                          : () async {
-                              await auth.resendPasswordNonce();
-                              if (mounted) {
-                                setState(
-                                  () => _error =
-                                      auth.error ?? 'ส่งรหัสยืนยันใหม่แล้ว',
-                                );
-                              }
-                            },
-                      child: const Text('ขอรหัสยืนยันใหม่'),
-                    ),
-                  ],
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),

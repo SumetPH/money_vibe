@@ -1,15 +1,15 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/stock_holding.dart';
 import '../../models/stock_purchase.dart';
 import '../../models/stock_trade.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการข้อมูลพอร์ตโฟลิโอและหุ้น (Stock Holding) บน Supabase
-class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการข้อมูลพอร์ตโฟลิโอและหุ้น (Stock Holding) บน Neon
+class NeonPortfolioAdapter implements PortfolioRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabasePortfolioAdapter(this.repo);
+  NeonPortfolioAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -20,7 +20,7 @@ class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _holdingToSupabase(StockHolding holding) {
+  Map<String, dynamic> _holdingToNeon(StockHolding holding) {
     return {
       'id': holding.id,
       'user_id': currentUserId,
@@ -41,7 +41,7 @@ class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
     };
   }
 
-  StockHolding _holdingFromSupabase(Map<String, dynamic> row) {
+  StockHolding _holdingFromNeon(Map<String, dynamic> row) {
     final normalized = repo.normalizeRow(row);
     return StockHolding.fromMap(normalized);
   }
@@ -55,14 +55,14 @@ class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('sort_order');
-    return (response as List).map((row) => _holdingFromSupabase(row)).toList();
+    return (response as List).map((row) => _holdingFromNeon(row)).toList();
   }
 
   @override
   Future<void> insertHolding(StockHolding holding) async {
     _requireAuth();
     repo.log('Inserting holding: ${holding.id} for user: $currentUserId');
-    await client.from('portfolio_holdings').insert(_holdingToSupabase(holding));
+    await client.from('portfolio_holdings').insert(_holdingToNeon(holding));
   }
 
   @override
@@ -71,7 +71,7 @@ class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
     repo.log('Updating holding: ${holding.id} for user: $currentUserId');
     await client
         .from('portfolio_holdings')
-        .update(_holdingToSupabase(holding))
+        .update(_holdingToNeon(holding))
         .eq('id', holding.id)
         .eq('user_id', currentUserId!);
   }
@@ -325,7 +325,7 @@ class SupabasePortfolioAdapter implements PortfolioRepositoryInterface {
     );
     await repo.batchInsert(
       'portfolio_holdings',
-      holdings.map((h) => _holdingToSupabase(h)).toList(),
+      holdings.map((h) => _holdingToNeon(h)).toList(),
     );
   }
 }

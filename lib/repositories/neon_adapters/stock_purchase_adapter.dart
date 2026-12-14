@@ -1,13 +1,13 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 
 import '../../models/stock_purchase.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-class SupabaseStockPurchaseAdapter implements StockPurchaseRepositoryInterface {
-  final SupabaseRepository repo;
+class NeonStockPurchaseAdapter implements StockPurchaseRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseStockPurchaseAdapter(this.repo);
+  NeonStockPurchaseAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
 

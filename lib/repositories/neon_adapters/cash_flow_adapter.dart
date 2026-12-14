@@ -1,21 +1,21 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 
 import '../../models/budget_forecast_setting.dart';
 import '../../models/fixed_cash_flow_item.dart';
 import '../../models/planned_purchase.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
 /// Adapter สำหรับรายการเงินเข้าออก, รายการอยากซื้อ
-/// และการตั้งค่างบรายงวดบน Supabase
-class SupabaseCashFlowAdapter implements CashFlowRepositoryInterface {
+/// และการตั้งค่างบรายงวดบน Neon
+class NeonCashFlowAdapter implements CashFlowRepositoryInterface {
   static const _itemsTable = 'fixed_cash_flow_items';
   static const _purchasesTable = 'planned_purchases';
   static const _budgetSettingsTable = 'budget_forecast_settings';
 
-  final SupabaseRepository repo;
+  final NeonRepository repo;
 
-  SupabaseCashFlowAdapter(this.repo);
+  NeonCashFlowAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -26,7 +26,7 @@ class SupabaseCashFlowAdapter implements CashFlowRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _itemToSupabase(FixedCashFlowItem item) => {
+  Map<String, dynamic> _itemToNeon(FixedCashFlowItem item) => {
     ...item.toMap(),
     'user_id': currentUserId,
   };
@@ -53,7 +53,7 @@ class SupabaseCashFlowAdapter implements CashFlowRepositoryInterface {
   Future<void> insertFixedCashFlowItem(FixedCashFlowItem item) async {
     _requireAuth();
     repo.log('Inserting fixed cash-flow item: ${item.id}');
-    await client.from(_itemsTable).insert(_itemToSupabase(item));
+    await client.from(_itemsTable).insert(_itemToNeon(item));
   }
 
   @override
@@ -62,7 +62,7 @@ class SupabaseCashFlowAdapter implements CashFlowRepositoryInterface {
     repo.log('Updating fixed cash-flow item: ${item.id}');
     await client
         .from(_itemsTable)
-        .update(_itemToSupabase(item))
+        .update(_itemToNeon(item))
         .eq('id', item.id)
         .eq('user_id', currentUserId!);
   }

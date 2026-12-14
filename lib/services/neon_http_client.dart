@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'package:http/http.dart' as http;
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/neon_config.dart';
 
-/// Auth stays on Supabase. Only the current user's bearer token goes to Neon.
+/// Only the current user's bearer token goes to Neon.
 class NeonHttpClient extends http.BaseClient {
   final NeonConfig config;
   final Future<String> Function() accessToken;
@@ -16,21 +15,6 @@ class NeonHttpClient extends http.BaseClient {
     http.Client? inner,
     this.deadline = const Duration(seconds: 20),
   }) : _inner = inner ?? http.Client();
-
-  factory NeonHttpClient.forAuth(NeonConfig config, GoTrueClient auth) {
-    return NeonHttpClient(config, () async {
-      final session = auth.currentSession;
-      if (session == null) throw StateError('Sign in required');
-      if (session.isExpired) await auth.refreshSession();
-      final current = auth.currentSession;
-      if (current == null ||
-          current.isExpired ||
-          current.user.id != session.user.id) {
-        throw StateError('Session changed');
-      }
-      return current.accessToken;
-    });
-  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {

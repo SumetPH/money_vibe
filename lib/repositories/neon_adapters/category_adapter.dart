@@ -1,13 +1,13 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/category.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการข้อมูลหมวดหมู่ (Category) บน Supabase
-class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการข้อมูลหมวดหมู่ (Category) บน Neon
+class NeonCategoryAdapter implements CategoryRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseCategoryAdapter(this.repo);
+  NeonCategoryAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -18,24 +18,24 @@ class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _categoryToSupabase(Category category) {
+  Map<String, dynamic> _categoryToNeon(Category category) {
     return {
       'id': category.id,
       'user_id': currentUserId,
       'name': category.name,
       'type': category.type.name,
       'icon': category.icon.codePoint,
-      'color': SupabaseRepository.colorToSupabase(category.color.toARGB32()),
+      'color': NeonRepository.colorToNeon(category.color.toARGB32()),
       'parent_id': category.parentId,
       'note': category.note ?? '',
       'sort_order': category.sortOrder,
     };
   }
 
-  Category _categoryFromSupabase(Map<String, dynamic> row) {
+  Category _categoryFromNeon(Map<String, dynamic> row) {
     final normalized = Map<String, dynamic>.from(row);
     if (normalized['color'] is int) {
-      normalized['color'] = SupabaseRepository.colorFromSupabase(
+      normalized['color'] = NeonRepository.colorFromNeon(
         normalized['color'] as int,
       );
     }
@@ -51,14 +51,14 @@ class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('sort_order');
-    return (response as List).map((row) => _categoryFromSupabase(row)).toList();
+    return (response as List).map((row) => _categoryFromNeon(row)).toList();
   }
 
   @override
   Future<void> insertCategory(Category category) async {
     _requireAuth();
     repo.log('Inserting category: ${category.id} for user: $currentUserId');
-    await client.from('categories').insert(_categoryToSupabase(category));
+    await client.from('categories').insert(_categoryToNeon(category));
   }
 
   @override
@@ -67,7 +67,7 @@ class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
     repo.log('Updating category: ${category.id} for user: $currentUserId');
     await client
         .from('categories')
-        .update(_categoryToSupabase(category))
+        .update(_categoryToNeon(category))
         .eq('id', category.id)
         .eq('user_id', currentUserId!);
   }
@@ -102,7 +102,7 @@ class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
     _requireAuth();
     await client
         .from('categories')
-        .upsert(categories.map(_categoryToSupabase).toList(), onConflict: 'id');
+        .upsert(categories.map(_categoryToNeon).toList(), onConflict: 'id');
   }
 
   @override
@@ -134,7 +134,7 @@ class SupabaseCategoryAdapter implements CategoryRepositoryInterface {
     );
     await repo.batchInsert(
       'categories',
-      categories.map((c) => _categoryToSupabase(c)).toList(),
+      categories.map((c) => _categoryToNeon(c)).toList(),
     );
   }
 }

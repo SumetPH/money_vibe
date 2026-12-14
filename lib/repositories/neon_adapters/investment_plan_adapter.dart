@@ -1,15 +1,14 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 
 import '../../models/investment_plan.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการแผนลงทุนของพอร์ตบน Supabase
-class SupabaseInvestmentPlanAdapter
-    implements InvestmentPlanRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการแผนลงทุนของพอร์ตบน Neon
+class NeonInvestmentPlanAdapter implements InvestmentPlanRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseInvestmentPlanAdapter(this.repo);
+  NeonInvestmentPlanAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -20,9 +19,7 @@ class SupabaseInvestmentPlanAdapter
     }
   }
 
-  Map<String, dynamic> _monthStatusToSupabase(
-    InvestmentPlanMonthStatus status,
-  ) => {
+  Map<String, dynamic> _monthStatusToNeon(InvestmentPlanMonthStatus status) => {
     'id': status.id,
     'user_id': currentUserId,
     'portfolio_id': status.portfolioId,
@@ -30,7 +27,7 @@ class SupabaseInvestmentPlanAdapter
     'dca_completed': status.dcaCompleted,
   };
 
-  Map<String, dynamic> _allocationTargetToSupabase(
+  Map<String, dynamic> _allocationTargetToNeon(
     PortfolioAllocationTarget target,
   ) => {
     'id': target.id,
@@ -74,7 +71,7 @@ class SupabaseInvestmentPlanAdapter
     await client
         .from('portfolio_investment_plans')
         .upsert(
-          _monthStatusToSupabase(status),
+          _monthStatusToNeon(status),
           onConflict: 'user_id, portfolio_id, dca_month',
         );
   }
@@ -107,7 +104,7 @@ class SupabaseInvestmentPlanAdapter
     await client
         .from('portfolio_allocation_targets')
         .upsert(
-          _allocationTargetToSupabase(target),
+          _allocationTargetToNeon(target),
           onConflict: 'user_id, portfolio_id, ticker',
         );
   }

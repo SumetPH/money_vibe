@@ -48,3 +48,26 @@ END $$;
 DELETE FROM public.transactions WHERE id='deposit';
 DO $$ BEGIN ASSERT (SELECT cash_balance FROM public.accounts WHERE id='portfolio') = 0; END $$;
 SQL
+
+# A standalone deployment uses Neon Auth UUIDs. Model the managed table and
+# confirm that deleting one identity cascades without removing another user's data.
+psql -X -v ON_ERROR_STOP=1 -d destination <<'SQL'
+CREATE SCHEMA neon_auth;
+CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY);
+INSERT INTO neon_auth."user" SELECT id FROM mv_private.users;
+INSERT INTO neon_auth."user" VALUES ('00000000-0000-4000-8000-000000000003');
+SQL
+psql -X -v ON_ERROR_STOP=1 -d destination -f "$migration/standalone.sql"
+psql -X -v ON_ERROR_STOP=1 -d destination <<'SQL'
+SET ROLE authenticated;
+SET test.subject='00000000-0000-4000-8000-000000000003';
+INSERT INTO public.accounts(id, user_id, name, type, start_date, icon, color)
+VALUES ('c',auth.uid(),'new user','cash','2026-01-01',1,1);
+RESET ROLE;
+DELETE FROM neon_auth."user" WHERE id=auth.uid();
+DO $$ BEGIN
+  ASSERT NOT EXISTS (SELECT FROM public.accounts WHERE id='c');
+  ASSERT NOT EXISTS (SELECT FROM public.sync_logs WHERE user_id=auth.uid());
+  ASSERT EXISTS (SELECT FROM public.accounts WHERE id='a');
+END $$;
+SQL

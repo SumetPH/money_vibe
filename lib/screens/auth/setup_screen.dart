@@ -78,7 +78,7 @@ class SetupScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'แอปต้องถูก build พร้อมค่า APP_ENV, SUPABASE_URL และ SUPABASE_ANON_KEY จากไฟล์ config/dev.json หรือ config/prod.json',
+                      'ระบุ NEON_DATA_API_URL และ NEON_AUTH_BASE_URL ใน config/neon.json แล้วเปิดแอปใหม่ด้วยไฟล์นี้',
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.5,

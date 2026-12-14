@@ -1,18 +1,18 @@
 import '../../models/portfolio_annual_report.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-class SupabasePortfolioAnnualReportAdapter
+class NeonPortfolioAnnualReportAdapter
     implements PortfolioAnnualReportRepositoryInterface {
-  final SupabaseRepository _repo;
+  final NeonRepository _repo;
 
-  SupabasePortfolioAnnualReportAdapter(this._repo);
+  NeonPortfolioAnnualReportAdapter(this._repo);
 
   @override
   Future<List<PortfolioAnnualReport>> getPortfolioAnnualReports() async {
     if (!_repo.isAuthenticated) return [];
     try {
-      _repo.log('Fetching portfolio annual reports from Supabase');
+      _repo.log('Fetching portfolio annual reports from Neon');
       final response = await _repo.client
           .from('portfolio_annual_reports')
           .select('*, accounts!inner(user_id)')

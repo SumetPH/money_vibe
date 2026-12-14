@@ -613,7 +613,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final clearProviders = _providerClearer(context);
     final router = GoRouter.of(context);
 
-    // Logout - ล้างแค่ login state ไม่ล้าง Supabase config
+    // Logout - ล้างแค่ login state ไม่ล้าง Neon config
     await authProvider.signOut();
 
     // Clear all providers (ข้อมูลเก่าของ user ก่อนหน้า)

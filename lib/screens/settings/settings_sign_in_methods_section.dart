@@ -24,7 +24,7 @@ class SettingsSignInMethodsSection extends StatelessWidget {
     if (!auth.isLoggedIn) return const SizedBox.shrink();
     final dark = context.watch<SettingsProvider>().isDarkMode;
     final color = AppColors.textSecondaryFor(dark);
-    final identity = auth.linkedGoogleIdentity;
+    final linked = auth.hasGoogle;
     final busy = auth.isLoading || auth.isDeletingAccount;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -66,14 +66,12 @@ class SettingsSignInMethodsSection extends StatelessWidget {
                   leading: SettingsIcon(icon: Icons.link, color: color),
                   title: const Text('Google'),
                   subtitle: Text(
-                    identity == null
-                        ? 'ยังไม่ได้เชื่อม'
-                        : identity.identityData?['email'] as String? ?? '',
+                    !linked ? 'ยังไม่ได้เชื่อม' : auth.userEmail ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: color, fontSize: 13),
                   ),
-                  trailing: identity == null
+                  trailing: !linked
                       ? TextButton(
                           style: _compactButtonStyle,
                           onPressed: busy ? null : () => _link(context, auth),

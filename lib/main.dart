@@ -172,7 +172,7 @@ void main() async {
     await Future.wait([
       _initProvider('Settings', settingsProvider.loadSettings),
     ]);
-    // Initialize AuthProvider หลังจาก DatabaseManager (Supabase) พร้อมแล้ว
+    // Initialize AuthProvider หลังจาก DatabaseManager (Neon) พร้อมแล้ว
     if (dbManager.isConfigured) {
       await _initProvider(
         'Auth',

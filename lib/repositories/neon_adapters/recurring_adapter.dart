@@ -1,13 +1,13 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/recurring_transaction.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการข้อมูลรายการเกิดซ้ำ (Recurring & Occurrence) บน Supabase
-class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการข้อมูลรายการเกิดซ้ำ (Recurring & Occurrence) บน Neon
+class NeonRecurringAdapter implements RecurringRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseRecurringAdapter(this.repo);
+  NeonRecurringAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -18,13 +18,13 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _recurringToSupabase(RecurringTransaction recurring) {
+  Map<String, dynamic> _recurringToNeon(RecurringTransaction recurring) {
     return {
       'id': recurring.id,
       'user_id': currentUserId,
       'name': recurring.name,
       'icon': recurring.icon.codePoint,
-      'color': SupabaseRepository.colorToSupabase(recurring.color.toARGB32()),
+      'color': NeonRepository.colorToNeon(recurring.color.toARGB32()),
       'start_date': recurring.startDate.toIso8601String(),
       'end_date': recurring.endDate?.toIso8601String(),
       'day_of_month': recurring.dayOfMonth,
@@ -42,17 +42,17 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     };
   }
 
-  RecurringTransaction _recurringFromSupabase(Map<String, dynamic> row) {
+  RecurringTransaction _recurringFromNeon(Map<String, dynamic> row) {
     final normalized = Map<String, dynamic>.from(row);
     if (normalized['color'] is int) {
-      normalized['color'] = SupabaseRepository.colorFromSupabase(
+      normalized['color'] = NeonRepository.colorFromNeon(
         normalized['color'] as int,
       );
     }
     return RecurringTransaction.fromMap(normalized);
   }
 
-  Map<String, dynamic> _occurrenceToSupabase(RecurringOccurrence occurrence) {
+  Map<String, dynamic> _occurrenceToNeon(RecurringOccurrence occurrence) {
     return {
       'id': occurrence.id,
       'user_id': currentUserId,
@@ -63,7 +63,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     };
   }
 
-  RecurringOccurrence _occurrenceFromSupabase(Map<String, dynamic> row) {
+  RecurringOccurrence _occurrenceFromNeon(Map<String, dynamic> row) {
     final normalized = repo.normalizeRow(row);
     return RecurringOccurrence.fromMap(normalized);
   }
@@ -79,9 +79,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('sort_order');
-    return (response as List)
-        .map((row) => _recurringFromSupabase(row))
-        .toList();
+    return (response as List).map((row) => _recurringFromNeon(row)).toList();
   }
 
   @override
@@ -94,7 +92,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     );
     await client
         .from('recurring_transactions')
-        .insert(_recurringToSupabase(recurring));
+        .insert(_recurringToNeon(recurring));
   }
 
   @override
@@ -107,7 +105,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     );
     await client
         .from('recurring_transactions')
-        .update(_recurringToSupabase(recurring))
+        .update(_recurringToNeon(recurring))
         .eq('id', recurring.id)
         .eq('user_id', currentUserId!);
   }
@@ -155,7 +153,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     _requireAuth();
     await client
         .from('recurring_transactions')
-        .upsert(recurring.map(_recurringToSupabase).toList(), onConflict: 'id');
+        .upsert(recurring.map(_recurringToNeon).toList(), onConflict: 'id');
   }
 
   @override
@@ -176,7 +174,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     );
     await repo.batchInsert(
       'recurring_transactions',
-      recurring.map((r) => _recurringToSupabase(r)).toList(),
+      recurring.map((r) => _recurringToNeon(r)).toList(),
     );
   }
 
@@ -191,9 +189,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('due_date');
-    return (response as List)
-        .map((row) => _occurrenceFromSupabase(row))
-        .toList();
+    return (response as List).map((row) => _occurrenceFromNeon(row)).toList();
   }
 
   @override
@@ -208,9 +204,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
         .eq('recurring_id', recurringId)
         .eq('user_id', currentUserId!)
         .order('due_date');
-    return (response as List)
-        .map((row) => _occurrenceFromSupabase(row))
-        .toList();
+    return (response as List).map((row) => _occurrenceFromNeon(row)).toList();
   }
 
   @override
@@ -219,7 +213,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     repo.log('Inserting occurrence: ${occurrence.id} for user: $currentUserId');
     await client
         .from('recurring_occurrences')
-        .insert(_occurrenceToSupabase(occurrence));
+        .insert(_occurrenceToNeon(occurrence));
   }
 
   @override
@@ -263,7 +257,7 @@ class SupabaseRecurringAdapter implements RecurringRepositoryInterface {
     );
     await repo.batchInsert(
       'recurring_occurrences',
-      occurrences.map((o) => _occurrenceToSupabase(o)).toList(),
+      occurrences.map((o) => _occurrenceToNeon(o)).toList(),
     );
   }
 }

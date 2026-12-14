@@ -5,25 +5,29 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:money_vibe/config/neon_config.dart';
 import 'package:money_vibe/services/neon_http_client.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 
 void main() {
   const url =
       'https://ep-test.apirest.ap-southeast-1.aws.neon.tech/neondb/rest/v1';
-  final config = NeonConfig.parse('neon', '$url/')!;
+  const auth =
+      'https://ep-test.neonauth.ap-southeast-1.aws.neon.tech/neondb/auth';
+  final config = NeonConfig.standalone('$url/', auth, '');
   test('explicit configuration and no silent fallback', () {
-    expect(NeonConfig.parse('supabase', ''), isNull);
+    expect(() => NeonConfig.standalone(url, '', ''), throwsFormatException);
     expect(config.endpoint.toString(), url);
-    for (final (backend, value) in [
-      ('neon', ''),
-      ('unknown', ''),
-      ('supabase', url),
-      ('neon', url.replaceFirst('https', 'http')),
-      ('neon', '$url?key=secret'),
-      ('neon', url.replaceFirst('neon.tech', 'neon.tech.invalid')),
-      ('neon', 'postgres://user:password@host/db'),
+    for (final value in [
+      '',
+
+      url.replaceFirst('https', 'http'),
+      '$url?key=secret',
+      url.replaceFirst('neon.tech', 'neon.tech.invalid'),
+      'postgres://user:password@host/db',
     ]) {
-      expect(() => NeonConfig.parse(backend, value), throwsFormatException);
+      expect(
+        () => NeonConfig.standalone(value, auth, ""),
+        throwsFormatException,
+      );
     }
   });
   test(

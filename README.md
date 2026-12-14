@@ -6,11 +6,11 @@
 
 Money Vibe คือแอป Flutter สำหรับจัดการการเงินส่วนบุคคลที่เน้นความเรียบง่าย แต่ทรงพลัง รองรับการใช้งานแบบ **Online-First (PostgreSQL)** เพื่อให้ข้อมูลซิงค์ตรงกันทุกอุปกรณ์แบบ Real-time พร้อมการจัดการพอร์ตการลงทุนที่ครบวงจร โดยพัฒนาด้วยกระบวนการ **AI + Spec-Driven Development** ที่มีกติกา การตรวจดีไซน์ และชุดทดสอบอัตโนมัติกำกับทุกการเปลี่ยนแปลง
 
-**ใช้งาน Neon** · [เปิดแอปครั้งแรก](docs/setup/NEON_SETUP.md) · [ย้ายข้อมูลเดิม](docs/neon-migration.md) · [วัดความเร็ว API](docs/neon.md)
+**ใช้งาน Neon** · [เปิดแอปครั้งแรก](docs/setup/NEON_SETUP.md) · [ข้อจำกัดการย้ายข้อมูล](docs/neon-migration.md) · [วัดความเร็ว API](docs/neon.md)
 
 ## ฟีเจอร์หลัก
 
-- **Cloud-First Architecture**: ข้อมูลซิงค์อัตโนมัติข้ามทุกอุปกรณ์ผ่าน Supabase หรือ Neon
+- **Cloud-First Architecture**: ข้อมูลซิงค์อัตโนมัติข้ามทุกอุปกรณ์ผ่าน Neon
 - **Financial Tracking**: จัดการบัญชีเงินสด, ธนาคาร, และบัตรเครดิต
 - **Smart Transactions**: บันทึกรายรับ-รายจ่าย พร้อมระบบโอนเงินและชำระหนี้สิน
 - **Portfolio & Stocks**: ติดตามราคาหุ้นสหรัฐฯ อัตโนมัติ (Finnhub, ใช้ API key ของผู้ใช้) และจัดการพอร์ตการลงทุน (พอร์ตหุ้นไทยกรอกราคาเอง)
@@ -26,9 +26,9 @@ Money Vibe คือแอป Flutter สำหรับจัดการกา
 - **Framework**: Flutter / Dart (`sdk: ^3.10.0`)
 - **State Management**: Provider
 - **Architecture**: Repository Pattern (Cloud-First)
-- **Database & Auth**: Supabase เป็นค่าเริ่มต้น เลือก Neon Data API สำหรับข้อมูลการเงินได้ โดยยังใช้ Supabase Auth
+- **Database & Auth**: Neon Data API และ Neon Auth
 - **Navigation**: GoRouter
-- **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Supabase Storage (Icons/Logos)
+- **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Neon Object Storage (optional)
 - **Charts**: fl_chart
 - **Exchange Rate**: Frankfurter (ECB)
 
@@ -78,34 +78,18 @@ OpenSpec (Proposal / Specs / Design / Tasks)
 
 ## เริ่มต้นใช้งาน
 
-### Prerequisites
+บน branch `neon` ใช้บัญชีทดสอบใหม่และ [ตั้งค่า config/neon.json](docs/setup/NEON_SETUP.md) เพียงไฟล์เดียว เลือก Neon Web หรือ Neon App ใน VS Code หรือใช้คำสั่งด้านล่าง รุ่น Supabase เดิมอยู่บน `main`
 
-- Flutter SDK `^3.10.0`
-- Supabase Project (URL & Anon Key) สำหรับ `config/dev.json` และ `config/prod.json`
-- Finnhub API Key (สำหรับการดึงราคาหุ้น)
+```sh
+flutter pub get
+flutter run -d chrome --web-port=7358 --dart-define-from-file=config/neon.json
+```
 
-### การตั้งค่า
+Android / iOS
 
-1. **Install Dependencies**:
-   ```bash
-   flutter pub get
-   ```
-
-2. **Supabase Setup**:
-   - สร้างโปรเจกต์ใน Supabase Dashboard
-   - สร้าง schema ด้วย Supabase CLI: `supabase link --project-ref <project-ref>` แล้ว `supabase db push`
-   - สร้างไฟล์ config จากตัวอย่าง:
-     ```bash
-     cp config/dev.example.json config/dev.json
-     cp config/prod.example.json config/prod.json
-     ```
-   - ใส่ `SUPABASE_URL` และ `SUPABASE_ANON_KEY` แบบ anon/public เท่านั้น ห้ามใส่ service role key
-   - ดูขั้นตอนละเอียดได้ที่ [SUPABASE_SETUP.md](docs/setup/SUPABASE_SETUP.md)
-
-3. **Run App**:
-   - ถ้าใช้ Neon ให้ทำตาม [วิธีเปิดแอปด้วย Neon](docs/setup/NEON_SETUP.md#flutter) เพื่อส่งไฟล์ config ให้ครบทั้งสองไฟล์
-   - รันพร้อมไฟล์ config เช่น `flutter run --flavor dev --dart-define-from-file=config/dev.json` (Android/iOS ต้องระบุ `--flavor dev|prod` ให้ตรงกับ config เสมอ, web ไม่ต้อง)
-   - สมัครสมาชิก/เข้าสู่ระบบเพื่อเริ่มใช้งาน
+```sh
+flutter run --flavor dev --dart-define-from-file=config/neon.json
+```
 
 ## คำสั่งที่ใช้บ่อย
 
@@ -145,7 +129,7 @@ flutter test                                       # รัน unit และ wi
 - **Dark Mode**: ทุก UI Component ต้องรองรับทั้ง Light และ Dark Mode ตาม [`docs/design.md`](docs/design.md)
 - **Coloring**: ใช้สีจาก `AppColors` เท่านั้น ห้าม Hard-code
 - **DateTime**: ใช้เวลา Local ตามเครื่องผู้ใช้เสมอ (ISO8601)
-- **No SQLite**: แอปใช้ PostgreSQL บน Supabase หรือ Neon ไม่ต้อง implement logic สำหรับ local database
+- **No SQLite**: แอปใช้ PostgreSQL บน Neon ไม่ต้อง implement logic สำหรับ local database
 - **Risk-Based Testing & Verification**: เพิ่ม/อัปเดต unit test ใน [`test/`](test/) เมื่อแก้ business logic, service, `Provider`, การคำนวณ, serialization หรือ edge cases และต้องผ่าน `./tool/verify.sh` (exit `0`) ก่อนส่งงาน
 
 รายละเอียดเพิ่มเติมดูได้ที่ [`AGENTS.md`](AGENTS.md)

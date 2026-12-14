@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'database_manager.dart';
+import 'neon_functions.dart';
 
 import '../config/app_config.dart';
 import '../models/stock_quote.dart';
@@ -134,13 +135,15 @@ class StockPriceService {
   // Yahoo ไม่ส่ง CORS header จึงให้ Flutter Web เรียกผ่าน edge function แทน
   Future<StockQuote?> _fetchYahooQuoteViaProxy(String ticker) async {
     try {
-      final client = Supabase.instance.client;
-      if (client.auth.currentUser == null) return null;
-      final response = await client.functions
-          .invoke(_yahooProxyFunction, body: {'ticker': ticker})
+      final session = DatabaseManager().session;
+      if (session == null ||
+          session.config.function == null ||
+          session.userId == null) {
+        return null;
+      }
+      final data = await NeonFunctions(session)
+          .invoke(_yahooProxyFunction, {'ticker': ticker})
           .timeout(_requestTimeout);
-      final data = response.data;
-      if (data is! Map<String, dynamic>) return null;
       final meta = data['meta'];
       return meta is Map<String, dynamic>
           ? StockQuote.fromYahooMeta(meta)

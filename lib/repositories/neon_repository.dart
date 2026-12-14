@@ -1,6 +1,5 @@
-import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../services/supabase_retry_http_client.dart';
+import 'package:postgrest/postgrest.dart';
+import '../services/neon_session.dart';
 import '../config/neon_config.dart';
 import '../services/neon_http_client.dart';
 import 'database_repository.dart';
@@ -17,133 +16,80 @@ import '../models/investment_plan.dart';
 import '../models/fixed_cash_flow_item.dart';
 import '../models/planned_purchase.dart';
 import '../models/budget_forecast_setting.dart';
-import 'supabase_adapters/account_adapter.dart';
-import 'supabase_adapters/budget_adapter.dart';
-import 'supabase_adapters/cash_flow_adapter.dart';
-import 'supabase_adapters/category_adapter.dart';
-import 'supabase_adapters/investment_plan_adapter.dart';
-import 'supabase_adapters/portfolio_adapter.dart';
-import 'supabase_adapters/recurring_adapter.dart';
-import 'supabase_adapters/stock_trade_adapter.dart';
-import 'supabase_adapters/stock_purchase_adapter.dart';
-import 'supabase_adapters/transaction_adapter.dart';
-import 'supabase_adapters/portfolio_annual_report_adapter.dart';
+import 'neon_adapters/account_adapter.dart';
+import 'neon_adapters/budget_adapter.dart';
+import 'neon_adapters/cash_flow_adapter.dart';
+import 'neon_adapters/category_adapter.dart';
+import 'neon_adapters/investment_plan_adapter.dart';
+import 'neon_adapters/portfolio_adapter.dart';
+import 'neon_adapters/recurring_adapter.dart';
+import 'neon_adapters/stock_trade_adapter.dart';
+import 'neon_adapters/stock_purchase_adapter.dart';
+import 'neon_adapters/transaction_adapter.dart';
+import 'neon_adapters/portfolio_annual_report_adapter.dart';
 
-/// Supabase Repository Implementation
+/// Neon Repository Implementation
 ///
 /// หมายเหตุเรื่อง DateTime:
 /// - ใช้ timestamp without time zone (เก็บเวลา local โดยตรง)
 /// - ไม่มีการแปลง timezone
-/// - แปลงเป็น ISO8601 string เมื่อส่งไป Supabase
+/// - แปลงเป็น ISO8601 string เมื่อส่งไป Neon
 /// - รับค่ากลับมาเป็น DateTime หรือ String แล้ว parse กลับ
 ///
 /// หมายเหตุเรื่อง Authentication:
 /// - ทุก table มี user_id column เพื่อแยกข้อมูลต่อ user
 /// - RLS policies จะตรวจสอบ auth.uid() = user_id
 /// - ต้อง login ก่อนถึงจะใช้งานได้
-class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
-  final String supabaseUrl;
-  final String supabaseAnonKey;
-
-  final NeonConfig? neon;
+class NeonRepository with RepositoryLogger implements DatabaseRepository {
+  final NeonConfig neon;
+  final NeonSession session;
   NeonHttpClient? _transport;
-  PostgrestClient? _neonRest;
-  SupabaseClient? _client;
-  bool _initialized = false;
+  PostgrestClient? _rest;
+  late final _accountAdapter = NeonAccountAdapter(this);
+  late final _categoryAdapter = NeonCategoryAdapter(this);
+  late final _transactionAdapter = NeonTransactionAdapter(this);
+  late final _portfolioAdapter = NeonPortfolioAdapter(this);
+  late final _stockTradeAdapter = NeonStockTradeAdapter(this);
+  late final _stockPurchaseAdapter = NeonStockPurchaseAdapter(this);
+  late final _budgetAdapter = NeonBudgetAdapter(this);
+  late final _recurringAdapter = NeonRecurringAdapter(this);
+  late final _portfolioAnnualReportAdapter = NeonPortfolioAnnualReportAdapter(
+    this,
+  );
+  late final _investmentPlanAdapter = NeonInvestmentPlanAdapter(this);
+  late final _cashFlowAdapter = NeonCashFlowAdapter(this);
 
-  late final _accountAdapter = SupabaseAccountAdapter(this);
-  late final _categoryAdapter = SupabaseCategoryAdapter(this);
-  late final _transactionAdapter = SupabaseTransactionAdapter(this);
-  late final _portfolioAdapter = SupabasePortfolioAdapter(this);
-  late final _stockTradeAdapter = SupabaseStockTradeAdapter(this);
-  late final _stockPurchaseAdapter = SupabaseStockPurchaseAdapter(this);
-  late final _budgetAdapter = SupabaseBudgetAdapter(this);
-  late final _recurringAdapter = SupabaseRecurringAdapter(this);
-  late final _portfolioAnnualReportAdapter =
-      SupabasePortfolioAnnualReportAdapter(this);
-  late final _investmentPlanAdapter = SupabaseInvestmentPlanAdapter(this);
-  late final _cashFlowAdapter = SupabaseCashFlowAdapter(this);
+  NeonRepository({required this.neon, required this.session});
 
-  SupabaseRepository({
-    this.neon,
-    required this.supabaseUrl,
-    required this.supabaseAnonKey,
-  });
+  PostgrestClient get client =>
+      _rest ?? (throw StateError('Database not initialized'));
 
-  PostgrestClient get client {
-    if (_client == null) {
-      throw StateError('Supabase not initialized. Call init() first.');
-    }
-    final target = neon;
-    if (target == null) return _client!.rest;
-    return _neonRest ??= PostgrestClient(
-      target.endpoint.toString(),
-      httpClient: _transport = NeonHttpClient.forAuth(target, _client!.auth),
-      retryEnabled: false,
-    );
-  }
-
-  /// ดึง user_id ของผู้ใช้ปัจจุบัน
   @override
-  String? get currentUserId => _client?.auth.currentUser?.id;
+  String? get currentUserId => session.userId;
 
   @override
   bool get isAuthenticated => currentUserId != null;
 
   @override
-  String get name => neon == null ? 'Supabase' : 'Neon';
+  String get name => 'Neon';
 
   @override
   Future<void> init() async {
-    if (_initialized) {
-      return;
-    }
-
-    // ตรวจสอบว่า Supabase ถูก initialize แล้วหรือไม่
-    // โดยการลองเข้าถึง client ถ้าไม่ throw แสดงว่า initialize แล้ว
-    bool isSupabaseInitialized = false;
-    try {
-      // ลองเข้าถึง Supabase.instance.client
-      // ถ้า Supabase ถูก initialize แล้วจะได้ client กลับมา
-      _client = Supabase.instance.client;
-      isSupabaseInitialized = true;
-    } catch (_) {
-      // ยังไม่ได้ initialize หรือ initialize ไม่สมบูรณ์
-      isSupabaseInitialized = false;
-    }
-
-    if (isSupabaseInitialized) {
-      _initialized = true;
-      debugPrint(
-        '[SupabaseRepository] Supabase already initialized, reusing existing instance',
-      );
-      return;
-    }
-
-    // ยังไม่ได้ initialize → initialize ใหม่
-    debugPrint(
-      '[SupabaseRepository] Initializing Supabase with URL: $supabaseUrl',
+    if (_rest != null) return;
+    _transport = NeonHttpClient(neon, session.accessToken);
+    _rest = PostgrestClient(
+      neon.endpoint.toString(),
+      httpClient: _transport,
+      retryEnabled: false,
     );
-    await Supabase.initialize(
-      url: supabaseUrl,
-      publishableKey: supabaseAnonKey,
-      httpClient: SupabaseRetryHttpClient(),
-    );
-
-    _client = Supabase.instance.client;
-    _initialized = true;
-    debugPrint('[SupabaseRepository] Supabase initialized successfully');
   }
 
   @override
   Future<void> close() async {
-    // Supabase singleton pattern, no explicit close needed
-    _initialized = false;
     _transport?.close();
-    await _neonRest?.dispose();
-    _neonRest = null;
+    await _rest?.dispose();
+    _rest = null;
     _transport = null;
-    _client = null;
   }
 
   // ── Helper Methods ─────────────────────────────────────────────────────────
@@ -155,11 +101,11 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
     }
   }
 
-  /// Convert Supabase response row เป็น Map ที่ใช้กับ Models (Public Helper)
+  /// Convert Neon response row เป็น Map ที่ใช้กับ Models (Public Helper)
   Map<String, dynamic> normalizeRow(Map<String, dynamic> row) =>
       _normalizeRow(row);
 
-  /// Convert Supabase response row เป็น Map ที่ใช้กับ Models
+  /// Convert Neon response row เป็น Map ที่ใช้กับ Models
   /// จัดการเรื่อง DateTime conversion ให้ถูกต้อง
   Map<String, dynamic> _normalizeRow(Map<String, dynamic> row) {
     final normalized = <String, dynamic>{};
@@ -192,7 +138,7 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
   }
 
   /// แปลง ARGB color เป็น signed int สำหรับ PostgreSQL (Static Helper)
-  static int colorToSupabase(int argb) {
+  static int colorToNeon(int argb) {
     if (argb > 2147483647) {
       return argb - 4294967296; // แปลงเป็น signed int
     }
@@ -200,7 +146,7 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
   }
 
   /// แปลง signed int จาก PostgreSQL กลับเป็น ARGB (Static Helper)
-  static int colorFromSupabase(int value) {
+  static int colorFromNeon(int value) {
     if (value < 0) {
       return value + 4294967296; // แปลงกลับเป็น unsigned int
     }
@@ -702,8 +648,8 @@ class SupabaseRepository with RepositoryLogger implements DatabaseRepository {
         e.message,
       );
       return false;
-    } on AuthException catch (e) {
-      logError('Connection check failed (AuthException)', e.message);
+    } on NeonAuthError catch (e) {
+      logError('Connection check failed (Neon Auth)', e.code);
       return false;
     } on FormatException catch (e) {
       logError('Connection check failed (FormatException)', e.message);

@@ -1,13 +1,13 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/stock_trade.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการประวัติการขายหุ้นบน Supabase
-class SupabaseStockTradeAdapter implements StockTradeRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการประวัติการขายหุ้นบน Neon
+class NeonStockTradeAdapter implements StockTradeRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseStockTradeAdapter(this.repo);
+  NeonStockTradeAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -18,7 +18,7 @@ class SupabaseStockTradeAdapter implements StockTradeRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _tradeToSupabase(StockTrade trade) {
+  Map<String, dynamic> _tradeToNeon(StockTrade trade) {
     return {
       'id': trade.id,
       'user_id': currentUserId,
@@ -49,7 +49,7 @@ class SupabaseStockTradeAdapter implements StockTradeRepositoryInterface {
     };
   }
 
-  StockTrade _tradeFromSupabase(Map<String, dynamic> row) {
+  StockTrade _tradeFromNeon(Map<String, dynamic> row) {
     final normalized = repo.normalizeRow(row);
     return StockTrade.fromMap(normalized);
   }
@@ -63,14 +63,14 @@ class SupabaseStockTradeAdapter implements StockTradeRepositoryInterface {
         .select()
         .eq('user_id', currentUserId!)
         .order('sold_at', ascending: false);
-    return (response as List).map((row) => _tradeFromSupabase(row)).toList();
+    return (response as List).map((row) => _tradeFromNeon(row)).toList();
   }
 
   @override
   Future<void> insertStockTrade(StockTrade trade) async {
     _requireAuth();
     repo.log('Inserting stock trade: ${trade.id} for user: $currentUserId');
-    await client.from('stock_trades').insert(_tradeToSupabase(trade));
+    await client.from('stock_trades').insert(_tradeToNeon(trade));
   }
 
   @override
@@ -79,7 +79,7 @@ class SupabaseStockTradeAdapter implements StockTradeRepositoryInterface {
     repo.log('Updating stock trade: ${trade.id} for user: $currentUserId');
     await client
         .from('stock_trades')
-        .update(_tradeToSupabase(trade))
+        .update(_tradeToNeon(trade))
         .eq('id', trade.id)
         .eq('user_id', currentUserId!);
   }
@@ -111,7 +111,7 @@ class SupabaseStockTradeAdapter implements StockTradeRepositoryInterface {
     repo.log('Bulk inserting ${trades.length} stock trades');
     await repo.batchInsert(
       'stock_trades',
-      trades.map((t) => _tradeToSupabase(t)).toList(),
+      trades.map((t) => _tradeToNeon(t)).toList(),
     );
   }
 }

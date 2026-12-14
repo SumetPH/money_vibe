@@ -1,13 +1,13 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:postgrest/postgrest.dart';
 import '../../models/transaction.dart';
 import '../database_repository.dart';
-import '../supabase_repository.dart';
+import '../neon_repository.dart';
 
-/// Adapter สำหรับจัดการข้อมูลธุรกรรม (Transaction) บน Supabase
-class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
-  final SupabaseRepository repo;
+/// Adapter สำหรับจัดการข้อมูลธุรกรรม (Transaction) บน Neon
+class NeonTransactionAdapter implements TransactionRepositoryInterface {
+  final NeonRepository repo;
 
-  SupabaseTransactionAdapter(this.repo);
+  NeonTransactionAdapter(this.repo);
 
   PostgrestClient get client => repo.client;
   String? get currentUserId => repo.currentUserId;
@@ -18,7 +18,7 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
     }
   }
 
-  Map<String, dynamic> _transactionToSupabase(AppTransaction transaction) {
+  Map<String, dynamic> _transactionToNeon(AppTransaction transaction) {
     return {
       'id': transaction.id,
       'user_id': currentUserId,
@@ -35,7 +35,7 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
     };
   }
 
-  AppTransaction _transactionFromSupabase(Map<String, dynamic> row) {
+  AppTransaction _transactionFromNeon(Map<String, dynamic> row) {
     final normalized = repo.normalizeRow(row);
     return AppTransaction.fromMap(normalized);
   }
@@ -73,7 +73,7 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
     }
 
     final allTransactions = [
-      for (final row in allRows) _transactionFromSupabase(row),
+      for (final row in allRows) _transactionFromNeon(row),
     ];
 
     repo.log('Fetched ${allTransactions.length} transactions total');
@@ -98,9 +98,7 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
     repo.log(
       'Inserting transaction: ${transaction.id} for user: $currentUserId',
     );
-    await client
-        .from('transactions')
-        .insert(_transactionToSupabase(transaction));
+    await client.from('transactions').insert(_transactionToNeon(transaction));
   }
 
   @override
@@ -111,7 +109,7 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
     );
     await client
         .from('transactions')
-        .update(_transactionToSupabase(transaction))
+        .update(_transactionToNeon(transaction))
         .eq('id', transaction.id)
         .eq('user_id', currentUserId!);
   }
@@ -148,10 +146,7 @@ class SupabaseTransactionAdapter implements TransactionRepositoryInterface {
       // Backups restore account cash snapshots before their transactions.
       transactions
           .map(
-            (t) => {
-              ..._transactionToSupabase(t),
-              'portfolio_cash_applied': true,
-            },
+            (t) => {..._transactionToNeon(t), 'portfolio_cash_applied': true},
           )
           .toList(),
     );

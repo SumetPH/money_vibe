@@ -8,7 +8,7 @@ Money Vibe is a personal finance Flutter application designed to be simple yet p
 
 ## Key Features
 
-- **Cloud-First Architecture**: Automatic cross-device sync backed by Supabase or Neon
+- **Cloud-First Architecture**: Automatic cross-device sync backed by Neon
 - **Financial Tracking**: Manage cash, bank accounts, and credit cards
 - **Smart Transactions**: Income/expense logging with transfers and credit card/debt repayments
 - **Portfolio & Stocks**: Automated US stock pricing (Finnhub with user-provided API key) and manual price tracking for Thai stock portfolios
@@ -24,9 +24,9 @@ Money Vibe is a personal finance Flutter application designed to be simple yet p
 - **Framework**: Flutter / Dart (`sdk: ^3.10.0`)
 - **State Management**: Provider
 - **Architecture**: Repository Pattern (Cloud-First)
-- **Database & Auth**: Supabase by default, with [optional Neon financial storage](docs/setup/NEON_SETUP.md) and Supabase Auth
+- **Database & Auth**: Neon Data API and Neon Auth
 - **Navigation**: GoRouter
-- **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Supabase Storage (Icons/Logos)
+- **Storage**: Shared Preferences (User Preferences), Secure Storage (API keys) & Neon Object Storage (optional)
 - **Charts**: fl_chart
 - **Exchange Rate**: Frankfurter (ECB)
 
@@ -76,34 +76,18 @@ OpenSpec (Proposal / Specs / Design / Tasks)
 
 ## Getting Started
 
-### Prerequisites
+Use a new trial identity. For the original Supabase version switch to `main`. Follow the [Neon setup guide](docs/setup/NEON_SETUP.md) to prepare `config/neon.json`. The temporary project is for synthetic data only.
 
-- Flutter SDK `^3.10.0`
-- A Supabase project (URL & Anon Key) for `config/dev.json` and `config/prod.json`
-- Finnhub API Key (for live US stock quotes)
+```sh
+flutter pub get
+flutter run -d chrome --web-port=7358 --dart-define-from-file=config/neon.json
+```
 
-### Setup
+Android / iOS
 
-1. **Install Dependencies**:
-   ```bash
-   flutter pub get
-   ```
-
-2. **Supabase Setup**:
-   - Create a project in the Supabase Dashboard.
-   - Apply the schema using Supabase CLI: `supabase link --project-ref <project-ref>` then `supabase db push`.
-   - Create local config files from the templates:
-     ```bash
-     cp config/dev.example.json config/dev.json
-     cp config/prod.example.json config/prod.json
-     ```
-   - Fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY` (anon/public key only; never embed a service role key).
-   - See [SUPABASE_SETUP.md](docs/setup/SUPABASE_SETUP.md) for detailed instructions.
-
-3. **Run App**:
-   - For Neon, follow [app setup](docs/setup/NEON_SETUP.md), [data transfer](docs/neon-migration.md) or [latency testing](docs/neon.md). These guides are in Thai.
-   - Launch with your environment config, e.g. `flutter run --flavor dev --dart-define-from-file=config/dev.json` (Android/iOS require matching `--flavor dev|prod`; web does not).
-   - Sign up or sign in to begin using the app.
+```sh
+flutter run --flavor dev --dart-define-from-file=config/neon.json
+```
 
 ## Common Commands
 
@@ -141,7 +125,7 @@ Platform build scripts are available under `scripts/`:
 - **Dark Mode**: All UI components must support both Light and Dark Mode per [`docs/design.md`](docs/design.md).
 - **Coloring**: Use `AppColors` tokens only; no hard-coded hex colors.
 - **DateTime**: Store and compute dates in local device time (ISO8601 without manual timezone shifting).
-- **No SQLite**: Financial data lives on Supabase or Neon with separate local startup snapshots.
+- **No SQLite**: Financial data lives on Neon with separate local startup snapshots.
 - **Risk-Based Testing & Verification**: Add or update unit tests in [`test/`](test/) when modifying business logic, services, providers, calculations, serialization, or edge cases, and ensure `./tool/verify.sh` exits `0` before hand-off.
 
 See [`AGENTS.md`](AGENTS.md) for full engineering guidelines.
