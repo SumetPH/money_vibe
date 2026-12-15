@@ -14,4 +14,4 @@ Disable reminders in every distribution and clear legacy iOS alerts on launch. K
 None.
 
 ## Impact
-Update configuration, notification services, release notes and unit tests. Existing UI visibility checks suffice. No Supabase changes.
+Update configuration, notification services, release notes and unit tests. Existing UI visibility checks suffice. No backend changes.

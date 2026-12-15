@@ -13,6 +13,7 @@ void main() {
 
   test('personal builds need only matching endpoints and environment', () {
     for (final env in ['dev', 'prod']) {
+      validateBuildConfig(jsonEncode({...dev, 'APP_ENV': env}), env);
       validateBuildConfig(
         jsonEncode({...dev, 'APP_ENV': env, 'DATABASE_BACKEND': 'neondb'}),
         env,
@@ -27,6 +28,7 @@ void main() {
       '{}',
       '{',
       jsonEncode({...dev, 'APP_ENV': 'prod'}),
+      jsonEncode({...dev, 'DATABASE_BACKEND': 'legacy'}),
       jsonEncode({...dev, 'DATABASE_URL': 'private'}),
       jsonEncode({...dev, 'NEON_AUTH_BASE_URL': ''}),
       jsonEncode(dev).replaceFirst('ep-test.', 'ep-other.'),

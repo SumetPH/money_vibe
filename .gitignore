@@ -62,6 +62,8 @@ android/key.properties
 *.jks
 *.keystore
 
-/supabase/.temp/
+# Keep local CLI state from older branches out of this checkout's commits.
+/supabase/
+
 # Per-environment native Google OAuth client IDs
 ios/Flutter/GoogleAuth.xcconfig

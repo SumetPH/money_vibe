@@ -7,7 +7,7 @@
 | dev | `config/neon.json` | `config/neon.example.json` |
 | prod | `config/neon.prod.json` | `config/neon.prod.example.json` |
 
-รัน `flutter pub get` ก่อนตรวจ config หรือ build ครั้งแรก สคริปต์ build ใช้ prod เมื่อไม่ระบุ env สร้างไฟล์จากต้นแบบแล้วใส่ URL ของฐานที่ต้องการใช้จริง ห้ามใช้ค่าตัวอย่าง ตรวจ config ได้ด้วย `dart tool/neon/check_config.dart config/neon.prod.json prod` โดยไม่เชื่อมฐาน ค่า `DATABASE_BACKEND` เดิมไม่มีผลต่อการเลือกฐาน
+รัน `flutter pub get` ก่อนตรวจ config หรือ build ครั้งแรก สคริปต์ build ใช้ prod เมื่อไม่ระบุ env สร้างไฟล์จากต้นแบบแล้วใส่ URL ของฐานที่ต้องการใช้จริง ห้ามใช้ค่าตัวอย่าง ตรวจ config ได้ด้วย `dart tool/neon/check_config.dart config/neon.prod.json prod` โดยไม่เชื่อมฐาน แอปใช้ Neon เท่านั้น จึงไม่ต้องระบุ `DATABASE_BACKEND` ในไฟล์ใหม่ ไฟล์เดิมที่ระบุ `neon` หรือ `neondb` ยังใช้ได้
 
 ## ถ้ามี config/neon.json ในเครื่องแล้ว
 

@@ -4,7 +4,7 @@ Money Vibe observed 40–43 s gateway durations across multiple endpoints after 
 
 ## What Changes
 
-Add an isolated synthetic PostgreSQL dataset and a concurrent Data API probe with repeatable idle and warm runs. Include setup, interpretation and migration guidance. No production cutover, user export, app configuration, UI or Supabase migration changes.
+Add an isolated synthetic PostgreSQL dataset and a concurrent Data API probe with repeatable idle and warm runs. Include setup, interpretation and migration guidance. Keep production data, application configuration, UI and migrations unchanged.
 
 ## Capabilities
 
@@ -17,4 +17,4 @@ None.
 
 ## Impact
 
-Developer tools, PostgreSQL test scripts, docs and unit tests only. The Flutter application continues to use Supabase.
+Developer tools, PostgreSQL test scripts, docs and unit tests only.

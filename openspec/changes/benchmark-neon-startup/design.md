@@ -1,5 +1,5 @@
 ## Context
-The production app uses Supabase Auth, Storage, Functions and Postgres. An idle incident spanned Auth and REST.
+The original idle incident affected both authentication and REST requests. This benchmark isolates REST latency.
 
 ## Goals / Non-Goals
 Measure the REST portion independently. Leave production data, Flutter providers and routing untouched. No claim of feature parity or identical network paths.
