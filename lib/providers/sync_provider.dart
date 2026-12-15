@@ -2,9 +2,6 @@ import 'package:flutter/foundation.dart';
 
 typedef SyncLogReader = Future<Map<String, DateTime>> Function();
 typedef SyncRefreshCallback = Future<void> Function();
-typedef SyncCacheHydrator = Future<Map<SyncModule, DateTime?>> Function();
-typedef SyncModuleSyncedCallback =
-    Future<void> Function(SyncModule module, DateTime syncedAt);
 
 enum SyncModule {
   accounts,
@@ -42,8 +39,6 @@ class SyncProvider extends ChangeNotifier {
   /// โหลดเฉพาะข้อมูลที่ Background Sync ต้องใช้
   final Map<SyncModule, SyncRefreshCallback> refreshers;
   final Set<SyncModule> priorityModules;
-  final SyncCacheHydrator? hydrateCache;
-  final SyncModuleSyncedCallback? onModuleSynced;
   final DateTime Function() _now;
   final Duration cooldown;
 
@@ -56,9 +51,11 @@ class SyncProvider extends ChangeNotifier {
   Future<void>? _previousUserOperations;
   final Map<String, Future<void>> _activeRefreshes = {};
   DateTime? _lastCheckTime;
-  bool _hasBaseline = false;
 
-  bool get hasBaseline => _hasBaseline;
+  // A failed initial log read must not disable subsequent checks.
+  bool get canCheckForChanges =>
+      _activeInitialization == null &&
+      _readiness.containsValue(DataReadiness.ready);
 
   /// สถานะรวม: มีตัวไหนล้มเหลวถือว่าล้มเหลว, ทุกตัวพร้อมถือว่าพร้อม
   DataReadiness readinessOf(Iterable<SyncModule> modules) {
@@ -79,31 +76,29 @@ class SyncProvider extends ChangeNotifier {
     required this.loaders,
     required this.refreshers,
     this.priorityModules = const {},
-    this.hydrateCache,
-    this.onModuleSynced,
     DateTime Function()? now,
     this.cooldown = const Duration(seconds: 30),
   }) : _now = now ?? DateTime.now;
 
-  Future<void> checkAndSync() {
+  Future<void> checkAndSync({bool force = false}) {
     final activeInitialization = _activeInitialization;
     if (activeInitialization != null) return activeInitialization;
 
     final activeCheck = _activeCheck;
     if (activeCheck != null) return activeCheck;
 
-    final check = _runCheck();
+    final check = _runCheck(force);
     _activeCheck = check;
     return check;
   }
 
-  Future<void> _runCheck() async {
+  Future<void> _runCheck(bool force) async {
     final generation = _generation;
     final previousUserOperations = _previousUserOperations;
     try {
       if (previousUserOperations != null) await previousUserOperations;
       if (generation != _generation) return;
-      await _checkAndSync();
+      await _checkAndSync(force);
     } finally {
       _activeCheck = null;
     }
@@ -167,18 +162,12 @@ class SyncProvider extends ChangeNotifier {
     if (generation != _generation) return;
     final errors = await _loadModules(targets);
     if (generation != _generation) return;
-    final latestByTarget = <SyncModule, DateTime>{};
     for (final entry in logs.entries) {
       final target = entry.key.refreshTarget;
       if (targets.contains(target) && !errors.containsKey(target)) {
         _localTimestamps[entry.key] = entry.value;
-        final prev = latestByTarget[target];
-        if (prev == null || entry.value.isAfter(prev)) {
-          latestByTarget[target] = entry.value;
-        }
       }
     }
-    await _notifyModulesSynced(latestByTarget);
     _throwFirstError(errors);
   }
 
@@ -242,44 +231,7 @@ class SyncProvider extends ChangeNotifier {
       return;
     }
 
-    final cachedTargets = <SyncModule>{};
-    if (hydrateCache != null) {
-      Map<SyncModule, DateTime?> hydrated = const {};
-      try {
-        hydrated = await hydrateCache!();
-      } catch (error) {
-        debugPrint('[SyncProvider] Cache hydration failed: $error');
-      }
-      if (generation != _generation) return;
-
-      var readinessChanged = false;
-      for (final entry in hydrated.entries) {
-        final target = entry.key.refreshTarget;
-        if (!allTargets.contains(target)) continue;
-        cachedTargets.add(target);
-        if (_readiness[target] != DataReadiness.ready) {
-          _readiness[target] = DataReadiness.ready;
-          readinessChanged = true;
-        }
-        final cachedTs = entry.value;
-        if (cachedTs != null) {
-          for (final module in SyncModule.values) {
-            if (module.refreshTarget == target) {
-              _localTimestamps[module] = cachedTs;
-            }
-          }
-        }
-      }
-      if (readinessChanged) {
-        notifyListeners();
-      }
-    }
-
-    final uncachedTargets = allTargets.difference(cachedTargets);
-    final priorityTargetsToLoad = priorityTargets.difference(cachedTargets);
-    final remainingTargetsToLoad = remainingTargets.difference(cachedTargets);
-
-    _markModulesLoading(uncachedTargets);
+    _markModulesLoading(allTargets);
 
     // เริ่มอ่าน sync_logs (before) พร้อม Stage 1 เพื่อไม่ให้เสีย 1 round-trip ก่อนเริ่มโหลด
     // จับ error ไว้ล่วงหน้าเพื่อกัน unhandled async exception ระหว่างรอโหลด Stage 1/2
@@ -292,64 +244,30 @@ class SyncProvider extends ChangeNotifier {
 
     final errors = await _loadStagedModules(
       generation,
-      priorityTargets: priorityTargetsToLoad,
-      remainingTargets: remainingTargetsToLoad,
+      priorityTargets: priorityTargets,
+      remainingTargets: remainingTargets,
     );
     if (generation != _generation) return;
 
     final (before, beforeError) = await beforeFuture;
     if (generation != _generation) return;
     if (beforeError != null) {
-      if (cachedTargets.isEmpty) {
-        Error.throwWithStackTrace(beforeError.$1, beforeError.$2);
-      }
-      debugPrint(
-        '[SyncProvider] Background sync_logs check failed: ${beforeError.$1}',
-      );
-      return;
+      Error.throwWithStackTrace(beforeError.$1, beforeError.$2);
     }
-
-    final after = uncachedTargets.isEmpty ? before! : await _readRemoteLogs();
+    final after = await _readRemoteLogs();
     if (generation != _generation) return;
 
-    // ตั้ง baseline เฉพาะ module ที่โหลดสำเร็จ module ที่ล้มเหลวรอ Manual Refresh
-    // สำหรับ module จาก cache ใช้ timestamp จาก cache เป็น baseline เพื่อให้ _refreshChanged ตรวจส่วนต่าง
-    final loadedUncached = {
-      for (final module in SyncModule.values)
-        if (!cachedTargets.contains(module.refreshTarget) &&
-            _readiness[module.refreshTarget] == DataReadiness.ready)
-          module,
-    };
+    // Only acknowledge changes covered by successful loads.
+    bool ready(SyncModule module) =>
+        _readiness[module.refreshTarget] == DataReadiness.ready;
     for (final entry in before!.entries) {
-      if (loadedUncached.contains(entry.key)) {
-        _localTimestamps[entry.key] = entry.value;
-      }
+      if (ready(entry.key)) _localTimestamps[entry.key] = entry.value;
     }
-    _hasBaseline = true;
-
-    final eligibleModules = {
-      for (final module in SyncModule.values)
-        if (_readiness[module.refreshTarget] == DataReadiness.ready) module,
-    };
-    final refreshedTargets = await _refreshChanged({
+    await _refreshChanged({
       for (final entry in after.entries)
-        if (eligibleModules.contains(entry.key)) entry.key: entry.value,
+        if (ready(entry.key)) entry.key: entry.value,
     });
     if (generation != _generation) return;
-
-    final newlySyncedByTarget = <SyncModule, DateTime>{};
-    for (final entry in after.entries) {
-      final target = entry.key.refreshTarget;
-      if (loadedUncached.contains(entry.key) &&
-          !refreshedTargets.contains(target)) {
-        final prev = newlySyncedByTarget[target];
-        if (prev == null || entry.value.isAfter(prev)) {
-          newlySyncedByTarget[target] = entry.value;
-        }
-      }
-    }
-    await _notifyModulesSynced(newlySyncedByTarget);
-
     _lastCheckTime = _now();
     _throwFirstError(errors);
   }
@@ -448,7 +366,6 @@ class SyncProvider extends ChangeNotifier {
     }
     if (generation != _generation) return;
 
-    final syncedByTarget = <SyncModule, DateTime>{};
     for (final module in modules) {
       final ts = resolved[module];
       if (ts == null) continue;
@@ -456,28 +373,25 @@ class SyncProvider extends ChangeNotifier {
       if (existing == null || ts.isAfter(existing)) {
         _localTimestamps[module] = ts;
       }
-      final target = module.refreshTarget;
-      final prev = syncedByTarget[target];
-      if (prev == null || ts.isAfter(prev)) {
-        syncedByTarget[target] = ts;
-      }
     }
-    await _notifyModulesSynced(syncedByTarget);
   }
 
-  Future<void> _checkAndSync() async {
+  Future<void> _checkAndSync(bool force) async {
     if (!isAuthenticated()) return;
     final generation = _generation;
 
     final now = _now();
-    if (_lastCheckTime != null && now.difference(_lastCheckTime!) < cooldown) {
+    if (!force &&
+        _lastCheckTime != null &&
+        now.difference(_lastCheckTime!) < cooldown) {
       return;
     }
-    _lastCheckTime = now;
+    _lastCheckTime = null;
 
     final logs = await _readRemoteLogs();
     if (generation != _generation) return;
     await _refreshChanged(logs);
+    if (generation == _generation) _lastCheckTime = _now();
   }
 
   Future<Map<SyncModule, DateTime>> _readRemoteLogs() async {
@@ -495,12 +409,9 @@ class SyncProvider extends ChangeNotifier {
     return normalized;
   }
 
-  Future<Set<SyncModule>> _refreshChanged(
-    Map<SyncModule, DateTime> remoteLogs,
-  ) async {
+  Future<void> _refreshChanged(Map<SyncModule, DateTime> remoteLogs) async {
     final generation = _generation;
     final changedByTarget = <SyncModule, Map<SyncModule, DateTime>>{};
-    final refreshedTargets = <SyncModule>{};
 
     for (final entry in remoteLogs.entries) {
       final module = entry.key;
@@ -511,7 +422,7 @@ class SyncProvider extends ChangeNotifier {
     }
 
     for (final entry in changedByTarget.entries) {
-      if (generation != _generation) return refreshedTargets;
+      if (generation != _generation) return;
       final includePortfolio =
           entry.key == SyncModule.accounts &&
           entry.value.containsKey(SyncModule.portfolio);
@@ -523,41 +434,11 @@ class SyncProvider extends ChangeNotifier {
         continue;
       }
       await refresh();
-      if (generation != _generation) return refreshedTargets;
+      if (generation != _generation) return;
       _localTimestamps.addAll(entry.value);
-      refreshedTargets.add(entry.key);
       if (_readiness[entry.key] != DataReadiness.ready) {
         _readiness[entry.key] = DataReadiness.ready;
         notifyListeners();
-      }
-      final latest = _latestTimestamp(entry.value.values);
-      if (latest != null) {
-        await _notifyModulesSynced({entry.key: latest});
-      }
-    }
-    return refreshedTargets;
-  }
-
-  DateTime? _latestTimestamp(Iterable<DateTime> timestamps) {
-    DateTime? latest;
-    for (final ts in timestamps) {
-      if (latest == null || ts.isAfter(latest)) {
-        latest = ts;
-      }
-    }
-    return latest;
-  }
-
-  Future<void> _notifyModulesSynced(Map<SyncModule, DateTime> synced) async {
-    final callback = onModuleSynced;
-    if (callback == null || synced.isEmpty) return;
-    for (final entry in synced.entries) {
-      try {
-        await callback(entry.key, entry.value);
-      } catch (error) {
-        debugPrint(
-          '[SyncProvider] Failed to persist sync timestamp for ${entry.key.name}: $error',
-        );
       }
     }
   }
@@ -583,7 +464,6 @@ class SyncProvider extends ChangeNotifier {
     _activeRefreshes.clear();
     _readiness.clear();
     _lastCheckTime = null;
-    _hasBaseline = false;
     notifyListeners();
   }
 }

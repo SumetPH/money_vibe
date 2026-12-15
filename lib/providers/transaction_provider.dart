@@ -4,20 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../repositories/database_repository.dart';
 import '../services/database_manager.dart';
-import '../services/startup_cache_service.dart';
 import '../models/transaction.dart';
 import '../models/account.dart';
 
 class TransactionProvider extends ChangeNotifier {
   final Future<void> Function()? onTransferChanged;
   Future<void> Function()? onLocalMutation;
-  final StartupCacheService _cacheService;
 
-  TransactionProvider({
-    this.onTransferChanged,
-    this.onLocalMutation,
-    StartupCacheService? cacheService,
-  }) : _cacheService = cacheService ?? StartupCacheService.instance;
+  TransactionProvider({this.onTransferChanged, this.onLocalMutation});
 
   final _uuid = const Uuid();
   final DatabaseManager _dbManager = DatabaseManager();
@@ -25,8 +19,6 @@ class TransactionProvider extends ChangeNotifier {
   final List<AppTransaction> _transactions = [];
   bool _isLoading = false;
   int _stateVersion = 0;
-  DateTime? _cachedSyncedAt;
-  String? _hydratedUserId;
 
   bool get isLoading => _isLoading;
 
@@ -58,52 +50,12 @@ class TransactionProvider extends ChangeNotifier {
       }
       _transactions.clear();
       _transactions.addAll(transactions);
-      _scheduleCachePersist();
     } catch (e) {
       debugPrint('TransactionProvider: Init error: $e');
       rethrow;
     } finally {
       _setLoading(false);
     }
-  }
-
-  Future<({bool hit, DateTime? syncedAt})> hydrateFromCache(
-    String userId,
-  ) async {
-    final snapshot = await _cacheService.readTransactions(userId);
-    if (snapshot == null) return (hit: false, syncedAt: null);
-    if (_isLoading) return (hit: false, syncedAt: null);
-    final currentUserId = _dbManager.repositoryOrNull?.currentUserId;
-    if (currentUserId != null && currentUserId != userId) {
-      return (hit: false, syncedAt: null);
-    }
-
-    _transactions
-      ..clear()
-      ..addAll(snapshot.transactions);
-    _cachedSyncedAt = snapshot.syncedAt;
-    _hydratedUserId = userId;
-    notifyListeners();
-    return (hit: true, syncedAt: snapshot.syncedAt);
-  }
-
-  Future<void> persistCache({DateTime? syncedAt}) async {
-    if (syncedAt != null) {
-      _cachedSyncedAt = syncedAt;
-    }
-    final userId =
-        _dbManager.repositoryOrNull?.currentUserId ?? _hydratedUserId;
-    if (userId == null || userId.isEmpty) return;
-
-    await _cacheService.writeTransactions(
-      userId: userId,
-      transactions: _transactions,
-      syncedAt: _cachedSyncedAt,
-    );
-  }
-
-  void _scheduleCachePersist() {
-    unawaited(persistCache());
   }
 
   void _notifyLocalMutation() {
@@ -228,7 +180,6 @@ class TransactionProvider extends ChangeNotifier {
 
     try {
       await _db.insertTransaction(tx);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('TransactionProvider: Error adding transaction: $e');
@@ -249,7 +200,6 @@ class TransactionProvider extends ChangeNotifier {
 
     try {
       await _db.updateTransaction(updated);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('TransactionProvider: Error updating transaction: $e');
@@ -270,7 +220,6 @@ class TransactionProvider extends ChangeNotifier {
 
     try {
       await _db.deleteTransaction(id);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('TransactionProvider: Error deleting transaction: $e');

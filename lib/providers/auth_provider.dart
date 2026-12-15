@@ -6,7 +6,6 @@ import '../services/database_manager.dart';
 import '../services/google_auth_service.dart';
 import '../services/neon_session.dart';
 import '../services/neon_functions.dart';
-import '../services/startup_cache_service.dart';
 import '../utils/web_redirect.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -237,13 +236,11 @@ class AuthProvider extends ChangeNotifier {
   });
 
   Future<void> signOut() async {
-    final id = userId;
     await _perform(() async {
       try {
         await _auth.signOut();
       } finally {
         _signedOut();
-        if (id != null) await StartupCacheService.instance.clearUserCache(id);
         if (isGoogleAvailable) await _google.signOut();
       }
     });
@@ -333,7 +330,6 @@ class AuthProvider extends ChangeNotifier {
         }
         await _auth.clear();
         _signedOut();
-        await StartupCacheService.instance.clearUserCache(id);
       });
     } finally {
       isDeletingAccount = false;

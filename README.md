@@ -74,7 +74,9 @@ OpenSpec (Proposal / Specs / Design / Tasks)
 - [`tool/check_design.sh`](tool/check_design.sh) — สคริปต์ตรวจ design-system governance และเพดานขนาดไฟล์ screen (ไม่เกิน 800 บรรทัด)
 - [`tool/verify.sh`](tool/verify.sh) — Verification gate กลางรวม format check, static analysis, design check และ tests
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — GitHub Actions workflow ที่เรียก `./tool/verify.sh` บน push และ pull request
-- [`test/`](test/) — ชุด unit tests (69 test cases) ครอบคลุม `SyncProvider`, startup cache, cash-flow forecast, credit card billing, exchange rates และ notifications
+- [`test/`](test/) — ชุด unit tests ครอบคลุม `SyncProvider`, การซิงก์ข้ามอุปกรณ์, cash-flow forecast, credit card billing, exchange rates และ notifications
+
+การเปิดแอปใหม่ต้องใช้อินเทอร์เน็ตเพื่อโหลดข้อมูลการเงินจาก Neon แอปเก็บข้อมูลนี้ในหน่วยความจำระหว่างใช้งาน เมื่อกลับจากพื้นหลังจะตรวจการเปลี่ยนแปลงทันทีและโหลดเฉพาะส่วนที่เปลี่ยน
 
 ## เริ่มต้นใช้งาน
 

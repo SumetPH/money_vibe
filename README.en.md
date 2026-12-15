@@ -72,7 +72,9 @@ OpenSpec (Proposal / Specs / Design / Tasks)
 - [`tool/check_design.sh`](tool/check_design.sh) — Design-system check preventing duplicate UI primitives and enforcing the 800-line screen cap
 - [`tool/verify.sh`](tool/verify.sh) — Shared local and CI verification script running format, analyzer, design, and test checks
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — GitHub Actions CI workflow invoking `./tool/verify.sh` on push and pull requests
-- [`test/`](test/) — Automated unit test suite (69 test cases) covering `SyncProvider`, startup cache, cash-flow forecasting, credit card billing, exchange rates, and notifications
+- [`test/`](test/) — Automated unit test suite covering `SyncProvider`, cross-device sync, cash-flow forecasting, credit card billing, exchange rates, and notifications
+
+Cold starts require a connection to Neon. Financial data stays in memory during the session. On resume the app immediately checks for changes and reloads affected modules.
 
 ## Getting Started
 

@@ -601,238 +601,90 @@ void main() {
     );
 
     test(
-      'cache hit marks priority modules ready immediately and skips loader when sync_logs matches',
+      'cold start waits for remote accounts even with unchanged logs',
       () async {
-        final ts = DateTime.utc(2026, 12, 1, 4, 0);
-        final logsCompleter = Completer<Map<String, DateTime>>();
-        var accountsLoads = 0;
-        var transactionsLoads = 0;
-        var accountsRefreshes = 0;
-        var transactionsRefreshes = 0;
-        var budgetsLoads = 0;
-        final syncedCalls = <(SyncModule, DateTime)>[];
-
+        final loaded = Completer<void>();
         final provider = SyncProvider(
           isAuthenticated: () => true,
-          getSyncLogs: () => logsCompleter.future,
-          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
-          hydrateCache: () async => {
-            SyncModule.accounts: ts,
-            SyncModule.transactions: ts,
-          },
-          onModuleSynced: (module, syncedAt) async {
-            syncedCalls.add((module, syncedAt));
-          },
-          loaders: {
-            SyncModule.accounts: () async => accountsLoads++,
-            SyncModule.transactions: () async => transactionsLoads++,
-            SyncModule.budgets: () async => budgetsLoads++,
-          },
-          refreshers: {
-            SyncModule.accounts: () async => accountsRefreshes++,
-            SyncModule.transactions: () async => transactionsRefreshes++,
-          },
-        );
-
-        final initFuture = provider.initialize();
-        await Future<void>.delayed(Duration.zero);
-
-        expect(
-          provider.readinessOf({SyncModule.accounts, SyncModule.transactions}),
-          DataReadiness.ready,
-        );
-        expect(accountsLoads, 0);
-        expect(transactionsLoads, 0);
-        expect(budgetsLoads, 1);
-
-        logsCompleter.complete({
-          'accounts': ts,
-          'transactions': ts,
-          'budgets': ts,
-        });
-        await initFuture;
-
-        expect(accountsRefreshes, 0);
-        expect(transactionsRefreshes, 0);
-        expect(syncedCalls, [(SyncModule.budgets, ts)]);
-      },
-    );
-
-    test(
-      'cache hit with newer remote sync_logs refreshes in background and invokes onModuleSynced',
-      () async {
-        final cachedTs = DateTime.utc(2026, 12, 1, 4, 0);
-        final newerTs = DateTime.utc(2026, 12, 1, 4, 5);
-        var accountsRefreshes = 0;
-        var transactionsRefreshes = 0;
-        final syncedCalls = <(SyncModule, DateTime)>[];
-
-        final provider = SyncProvider(
-          isAuthenticated: () => true,
-          getSyncLogs: () async => {
-            'accounts': newerTs,
-            'transactions': cachedTs,
-          },
-          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
-          hydrateCache: () async => {
-            SyncModule.accounts: cachedTs,
-            SyncModule.transactions: cachedTs,
-          },
-          onModuleSynced: (module, syncedAt) async {
-            syncedCalls.add((module, syncedAt));
-          },
-          loaders: {
-            SyncModule.accounts: () async {},
-            SyncModule.transactions: () async {},
-          },
-          refreshers: {
-            SyncModule.accounts: () async => accountsRefreshes++,
-            SyncModule.transactions: () async => transactionsRefreshes++,
-          },
-        );
-
-        await provider.initialize();
-
-        expect(accountsRefreshes, 1);
-        expect(transactionsRefreshes, 0);
-        expect(syncedCalls, [(SyncModule.accounts, newerTs)]);
-      },
-    );
-
-    test(
-      'failed getSyncLogs during background revalidation does not downgrade hydrated ready modules',
-      () async {
-        final cachedTs = DateTime.utc(2026, 12, 1, 4, 0);
-
-        final provider = SyncProvider(
-          isAuthenticated: () => true,
-          getSyncLogs: () async => throw StateError('offline'),
-          priorityModules: const {SyncModule.accounts, SyncModule.transactions},
-          hydrateCache: () async => {
-            SyncModule.accounts: cachedTs,
-            SyncModule.transactions: cachedTs,
-          },
-          loaders: {
-            SyncModule.accounts: () async {},
-            SyncModule.transactions: () async {},
-          },
+          getSyncLogs: () async => {'accounts': DateTime(2026)},
+          loaders: {SyncModule.accounts: () => loaded.future},
           refreshers: const {},
         );
-
-        await provider.initialize();
-
+        final init = provider.initialize();
+        await Future<void>.delayed(Duration.zero);
         expect(
-          provider.readinessOf({SyncModule.accounts, SyncModule.transactions}),
+          provider.readinessOf({SyncModule.accounts}),
+          DataReadiness.loading,
+        );
+        loaded.complete();
+        await init;
+        expect(
+          provider.readinessOf({SyncModule.accounts}),
           DataReadiness.ready,
         );
       },
     );
 
     test(
-      'primaryTabs cache hit marks all 4 main tabs ready immediately and refreshes only newer remote modules',
+      'resume inside cooldown refreshes only changes from another device',
       () async {
-        final cachedTs = DateTime.utc(2026, 12, 1, 4, 0);
-        final newerTs = DateTime.utc(2026, 12, 1, 4, 5);
-        final logsCompleter = Completer<Map<String, DateTime>>();
-        final loads = <SyncModule, int>{};
-        final refreshes = <SyncModule, int>{};
-        final syncedCalls = <(SyncModule, DateTime)>[];
-
+        final now = DateTime(2026);
+        var remote = now;
+        var reads = 0;
+        final refreshed = <SyncModule>[];
         final provider = SyncProvider(
+          now: () => now,
           isAuthenticated: () => true,
-          getSyncLogs: () => logsCompleter.future,
-          priorityModules: ScreenModules.primaryTabs,
-          hydrateCache: () async => {
-            SyncModule.accounts: cachedTs,
-            SyncModule.transactions: cachedTs,
-            SyncModule.categories: cachedTs,
-            SyncModule.budgets: cachedTs,
-          },
-          onModuleSynced: (module, syncedAt) async {
-            syncedCalls.add((module, syncedAt));
+          getSyncLogs: () async {
+            reads++;
+            return {'accounts': now, 'transactions': remote};
           },
           loaders: {
-            SyncModule.accounts: () async => loads[SyncModule.accounts] =
-                (loads[SyncModule.accounts] ?? 0) + 1,
-            SyncModule.transactions: () async =>
-                loads[SyncModule.transactions] =
-                    (loads[SyncModule.transactions] ?? 0) + 1,
-            SyncModule.categories: () async => loads[SyncModule.categories] =
-                (loads[SyncModule.categories] ?? 0) + 1,
-            SyncModule.budgets: () async => loads[SyncModule.budgets] =
-                (loads[SyncModule.budgets] ?? 0) + 1,
-            SyncModule.recurring: () async => loads[SyncModule.recurring] =
-                (loads[SyncModule.recurring] ?? 0) + 1,
-            SyncModule.cashFlow: () async => loads[SyncModule.cashFlow] =
-                (loads[SyncModule.cashFlow] ?? 0) + 1,
+            SyncModule.accounts: () async {},
+            SyncModule.transactions: () async {},
           },
           refreshers: {
-            SyncModule.accounts: () async => refreshes[SyncModule.accounts] =
-                (refreshes[SyncModule.accounts] ?? 0) + 1,
+            SyncModule.accounts: () async => refreshed.add(SyncModule.accounts),
             SyncModule.transactions: () async =>
-                refreshes[SyncModule.transactions] =
-                    (refreshes[SyncModule.transactions] ?? 0) + 1,
-            SyncModule.categories: () async =>
-                refreshes[SyncModule.categories] =
-                    (refreshes[SyncModule.categories] ?? 0) + 1,
-            SyncModule.budgets: () async => refreshes[SyncModule.budgets] =
-                (refreshes[SyncModule.budgets] ?? 0) + 1,
+                refreshed.add(SyncModule.transactions),
           },
         );
-
-        final initFuture = provider.initialize();
-        await Future<void>.delayed(Duration.zero);
-
-        expect(
-          provider.readinessOf(ScreenModules.accounts),
-          DataReadiness.ready,
-        );
-        expect(
-          provider.readinessOf(ScreenModules.budgets),
-          DataReadiness.ready,
-        );
-        expect(
-          provider.readinessOf(ScreenModules.transactions),
-          DataReadiness.ready,
-        );
-        expect(
-          provider.readinessOf(ScreenModules.statistics),
-          DataReadiness.ready,
-        );
-        expect(loads[SyncModule.accounts], isNull);
-        expect(loads[SyncModule.transactions], isNull);
-        expect(loads[SyncModule.categories], isNull);
-        expect(loads[SyncModule.budgets], isNull);
-        expect(loads[SyncModule.recurring], 1);
-        expect(loads[SyncModule.cashFlow], 1);
-
-        logsCompleter.complete({
-          'accounts': cachedTs,
-          'transactions': cachedTs,
-          'categories': cachedTs,
-          'budgets': newerTs,
-          'recurring': cachedTs,
-          'cash_flow': cachedTs,
-        });
-        await initFuture;
-
-        expect(refreshes[SyncModule.accounts], isNull);
-        expect(refreshes[SyncModule.transactions], isNull);
-        expect(refreshes[SyncModule.categories], isNull);
-        expect(refreshes[SyncModule.budgets], 1);
-        expect(
-          syncedCalls,
-          containsAll([
-            (SyncModule.recurring, cachedTs),
-            (SyncModule.cashFlow, cachedTs),
-            (SyncModule.budgets, newerTs),
-          ]),
-        );
+        await provider.initialize();
+        remote = now.add(const Duration(seconds: 1));
+        await provider.checkAndSync();
+        expect(reads, 2);
+        await provider.checkAndSync(force: true);
+        expect(refreshed, [SyncModule.transactions]);
+        await provider.checkAndSync(force: true);
+        expect(reads, 4);
+        expect(refreshed, [SyncModule.transactions]);
       },
     );
 
+    test('failed startup and resume checks allow immediate retry', () async {
+      var reads = 0;
+      var refreshed = 0;
+      final provider = SyncProvider(
+        isAuthenticated: () => true,
+        getSyncLogs: () async {
+          if (++reads <= 2) throw StateError('offline');
+          return {'accounts': DateTime(2026)};
+        },
+        loaders: {SyncModule.accounts: () async {}},
+        refreshers: {SyncModule.accounts: () async => refreshed++},
+      );
+      expect(provider.canCheckForChanges, isFalse);
+      await expectLater(provider.initialize(), throwsStateError);
+      expect(provider.canCheckForChanges, isTrue);
+      await expectLater(provider.checkAndSync(force: true), throwsStateError);
+      await provider.checkAndSync();
+      expect(refreshed, 1);
+      provider.reset();
+      expect(provider.canCheckForChanges, isFalse);
+    });
+
     test(
-      'primaryTabs loads all 4 primary modules in Stage 1 before recurring and cashFlow on cache miss',
+      'primaryTabs loads all 4 primary modules in Stage 1 before recurring and cashFlow',
       () async {
         final stage1 = Completer<void>();
         final started = <SyncModule>[];
@@ -885,21 +737,17 @@ void main() {
 
   group('markLocalMutation & decoupled portfolio refresher', () {
     test(
-      'advances local timestamp and cache syncedAt so next checkAndSync skips echo reload',
+      'advances local timestamp so next checkAndSync skips echo reload',
       () async {
         var now = DateTime.utc(2026, 12, 8, 7, 0);
         var remoteTxTime = DateTime.utc(2026, 12, 8, 7, 0);
         var txRefreshes = 0;
-        final syncedCallbacks = <SyncModule, DateTime>{};
 
         final provider = SyncProvider(
           isAuthenticated: () => true,
           getSyncLogs: () async => {'transactions': remoteTxTime},
           loaders: {SyncModule.transactions: () async {}},
           refreshers: {SyncModule.transactions: () async => txRefreshes++},
-          onModuleSynced: (module, syncedAt) async {
-            syncedCallbacks[module] = syncedAt;
-          },
           now: () => now,
         );
 
@@ -909,7 +757,6 @@ void main() {
         // Simulate local write advancing server sync_logs
         remoteTxTime = DateTime.utc(2026, 12, 8, 7, 0, 5);
         await provider.markLocalMutation({SyncModule.transactions});
-        expect(syncedCallbacks[SyncModule.transactions], remoteTxTime);
 
         // Next checkAndSync after cooldown must NOT re-download transactions
         now = now.add(const Duration(seconds: 31));
@@ -931,7 +778,6 @@ void main() {
         var logReads = 0;
         var remotePortfolioTime = DateTime.utc(2026, 12, 8, 7, 0);
         var accountRefreshes = 0;
-        final syncedCallbacks = <SyncModule, DateTime>{};
 
         final provider = SyncProvider(
           isAuthenticated: () => true,
@@ -941,9 +787,6 @@ void main() {
           },
           loaders: {SyncModule.accounts: () async {}},
           refreshers: {SyncModule.accounts: () async => accountRefreshes++},
-          onModuleSynced: (module, syncedAt) async {
-            syncedCallbacks[module] = syncedAt;
-          },
           now: () => now,
         );
 
@@ -956,7 +799,6 @@ void main() {
           serverTimestamps: {SyncModule.portfolio: remotePortfolioTime},
         );
         expect(logReads, readsAfterInit);
-        expect(syncedCallbacks[SyncModule.accounts], remotePortfolioTime);
 
         now = now.add(const Duration(seconds: 31));
         await provider.checkAndSync();

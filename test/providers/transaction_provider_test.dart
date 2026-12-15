@@ -6,31 +6,6 @@ import 'package:money_vibe/providers/transaction_provider.dart';
 import 'package:money_vibe/repositories/database_repository.dart';
 import 'package:money_vibe/screens/transaction/transaction_form_accounts.dart';
 import 'package:money_vibe/services/database_manager.dart';
-import 'package:money_vibe/services/startup_cache_service.dart';
-import 'package:money_vibe/services/startup_cache_storage.dart';
-
-class _InMemoryCacheStorage implements StartupCacheStorage {
-  final Map<String, String> files = {};
-
-  @override
-  Future<void> clearUser(String userId) async {
-    files.removeWhere((key, _) => key.startsWith('$userId/'));
-  }
-
-  @override
-  Future<void> deleteFile(String userId, String fileName) async {
-    files.remove('$userId/$fileName');
-  }
-
-  @override
-  Future<String?> readText(String userId, String fileName) async =>
-      files['$userId/$fileName'];
-
-  @override
-  Future<void> writeText(String userId, String fileName, String content) async {
-    files['$userId/$fileName'] = content;
-  }
-}
 
 class _FakeTxRepository implements DatabaseRepository {
   bool failWrites = false;
@@ -61,17 +36,14 @@ class _FakeTxRepository implements DatabaseRepository {
 
 void main() {
   late _FakeTxRepository fakeRepo;
-  late _InMemoryCacheStorage cacheStorage;
   late TransactionProvider provider;
   late int mutationCallbacks;
 
   setUp(() {
     fakeRepo = _FakeTxRepository();
     DatabaseManager().repository = fakeRepo;
-    cacheStorage = _InMemoryCacheStorage();
     mutationCallbacks = 0;
     provider = TransactionProvider(
-      cacheService: StartupCacheService(storage: cacheStorage),
       onLocalMutation: () async => mutationCallbacks++,
     );
   });
@@ -88,20 +60,15 @@ void main() {
       );
 
       await provider.addTransaction(tx);
-      await provider.persistCache();
 
       expect(fakeRepo.insertCount, 1);
       expect(provider.transactions, hasLength(1));
       expect(mutationCallbacks, 1);
-      expect(
-        cacheStorage.files.containsKey('user-1/transactions.json'),
-        isTrue,
-      );
     },
   );
 
   test(
-    'failed addTransaction rolls back memory and does not pollute local cache',
+    'failed addTransaction rolls back memory without acknowledging a mutation',
     () async {
       fakeRepo.failWrites = true;
       final tx = AppTransaction(
@@ -117,7 +84,6 @@ void main() {
 
       expect(provider.transactions, isEmpty);
       expect(mutationCallbacks, 0);
-      expect(cacheStorage.files, isEmpty);
     },
   );
 

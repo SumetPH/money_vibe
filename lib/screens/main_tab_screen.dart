@@ -39,7 +39,7 @@ class _MainTabScreenState extends State<MainTabScreen> {
     if (index == _selectedTab) return;
     setState(() => _selectedTab = index);
     final syncProvider = context.read<SyncProvider>();
-    if (!syncProvider.hasBaseline) return;
+    if (!syncProvider.canCheckForChanges) return;
     syncProvider.checkAndSync().catchError((error) {
       debugPrint('[MainTabScreen] Background sync failed: $error');
     });

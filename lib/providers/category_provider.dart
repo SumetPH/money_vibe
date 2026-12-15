@@ -4,16 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../repositories/database_repository.dart';
 import '../services/database_manager.dart';
-import '../services/startup_cache_service.dart';
 import '../models/category.dart';
 import '../models/transaction.dart';
 
 class CategoryProvider extends ChangeNotifier {
-  final StartupCacheService _cacheService;
   Future<void> Function()? onLocalMutation;
 
-  CategoryProvider({StartupCacheService? cacheService, this.onLocalMutation})
-    : _cacheService = cacheService ?? StartupCacheService.instance;
+  CategoryProvider({this.onLocalMutation});
 
   final _uuid = const Uuid();
   final DatabaseManager _dbManager = DatabaseManager();
@@ -21,8 +18,6 @@ class CategoryProvider extends ChangeNotifier {
   final List<Category> _categories = [];
   bool _isLoading = false;
   int _stateVersion = 0;
-  DateTime? _cachedSyncedAt;
-  String? _hydratedUserId;
 
   bool get isLoading => _isLoading;
 
@@ -57,7 +52,6 @@ class CategoryProvider extends ChangeNotifier {
       categories.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
       _categories.clear();
       _categories.addAll(categories.cast<Category>());
-      _scheduleCachePersist();
       debugPrint('CategoryProvider: Loaded ${categories.length} categories');
     } catch (e) {
       debugPrint('CategoryProvider: Init error: $e');
@@ -65,47 +59,6 @@ class CategoryProvider extends ChangeNotifier {
     } finally {
       _setLoading(false);
     }
-  }
-
-  Future<({bool hit, DateTime? syncedAt})> hydrateFromCache(
-    String userId,
-  ) async {
-    final snapshot = await _cacheService.readCategories(userId);
-    if (snapshot == null) return (hit: false, syncedAt: null);
-    if (_isLoading) return (hit: false, syncedAt: null);
-    final currentUserId = _dbManager.repositoryOrNull?.currentUserId;
-    if (currentUserId != null && currentUserId != userId) {
-      return (hit: false, syncedAt: null);
-    }
-
-    final categories = List<Category>.of(snapshot.categories)
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    _categories
-      ..clear()
-      ..addAll(categories);
-    _cachedSyncedAt = snapshot.syncedAt;
-    _hydratedUserId = userId;
-    notifyListeners();
-    return (hit: true, syncedAt: snapshot.syncedAt);
-  }
-
-  Future<void> persistCache({DateTime? syncedAt}) async {
-    if (syncedAt != null) {
-      _cachedSyncedAt = syncedAt;
-    }
-    final userId =
-        _dbManager.repositoryOrNull?.currentUserId ?? _hydratedUserId;
-    if (userId == null || userId.isEmpty) return;
-
-    await _cacheService.writeCategories(
-      userId: userId,
-      categories: _categories,
-      syncedAt: _cachedSyncedAt,
-    );
-  }
-
-  void _scheduleCachePersist() {
-    unawaited(persistCache());
   }
 
   void _notifyLocalMutation() {
@@ -176,7 +129,6 @@ class CategoryProvider extends ChangeNotifier {
 
     try {
       await _db.insertCategory(updated);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('CategoryProvider: Error adding category: $e');
@@ -198,7 +150,6 @@ class CategoryProvider extends ChangeNotifier {
 
     try {
       await _db.updateCategory(updated);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('CategoryProvider: Error updating category: $e');
@@ -218,7 +169,6 @@ class CategoryProvider extends ChangeNotifier {
 
     try {
       await _db.deleteCategory(id);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('CategoryProvider: Error deleting category: $e');
@@ -283,7 +233,6 @@ class CategoryProvider extends ChangeNotifier {
     try {
       debugPrint('CategoryProvider: Saving to database...');
       await _db.updateCategorySortOrders(typeCategories);
-      _scheduleCachePersist();
       _notifyLocalMutation();
       debugPrint('CategoryProvider: Reorder complete');
     } catch (e) {

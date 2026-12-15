@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../repositories/database_repository.dart';
 import '../services/database_manager.dart';
-import '../services/startup_cache_service.dart';
 import '../models/budget.dart';
 
 class BudgetNameConflictException implements Exception {
@@ -30,11 +29,9 @@ class BudgetCategoryConflictException implements Exception {
 }
 
 class BudgetProvider extends ChangeNotifier {
-  final StartupCacheService _cacheService;
   Future<void> Function()? onLocalMutation;
 
-  BudgetProvider({StartupCacheService? cacheService, this.onLocalMutation})
-    : _cacheService = cacheService ?? StartupCacheService.instance;
+  BudgetProvider({this.onLocalMutation});
 
   final _uuid = const Uuid();
   final DatabaseManager _dbManager = DatabaseManager();
@@ -43,8 +40,6 @@ class BudgetProvider extends ChangeNotifier {
   bool _showHiddenBudgets = false;
   bool _isLoading = false;
   int _stateVersion = 0;
-  DateTime? _cachedSyncedAt;
-  String? _hydratedUserId;
 
   bool get isLoading => _isLoading;
   bool get showHiddenBudgets => _showHiddenBudgets;
@@ -131,7 +126,6 @@ class BudgetProvider extends ChangeNotifier {
       budgets.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
       _budgets.clear();
       _budgets.addAll(budgets);
-      _scheduleCachePersist();
       debugPrint('BudgetProvider: Loaded ${budgets.length} budgets');
     } catch (e) {
       debugPrint('BudgetProvider: Init error: $e');
@@ -139,47 +133,6 @@ class BudgetProvider extends ChangeNotifier {
     } finally {
       _setLoading(false);
     }
-  }
-
-  Future<({bool hit, DateTime? syncedAt})> hydrateFromCache(
-    String userId,
-  ) async {
-    final snapshot = await _cacheService.readBudgets(userId);
-    if (snapshot == null) return (hit: false, syncedAt: null);
-    if (_isLoading) return (hit: false, syncedAt: null);
-    final currentUserId = _dbManager.repositoryOrNull?.currentUserId;
-    if (currentUserId != null && currentUserId != userId) {
-      return (hit: false, syncedAt: null);
-    }
-
-    final budgets = List<Budget>.of(snapshot.budgets)
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    _budgets
-      ..clear()
-      ..addAll(budgets);
-    _cachedSyncedAt = snapshot.syncedAt;
-    _hydratedUserId = userId;
-    notifyListeners();
-    return (hit: true, syncedAt: snapshot.syncedAt);
-  }
-
-  Future<void> persistCache({DateTime? syncedAt}) async {
-    if (syncedAt != null) {
-      _cachedSyncedAt = syncedAt;
-    }
-    final userId =
-        _dbManager.repositoryOrNull?.currentUserId ?? _hydratedUserId;
-    if (userId == null || userId.isEmpty) return;
-
-    await _cacheService.writeBudgets(
-      userId: userId,
-      budgets: _budgets,
-      syncedAt: _cachedSyncedAt,
-    );
-  }
-
-  void _scheduleCachePersist() {
-    unawaited(persistCache());
   }
 
   void _notifyLocalMutation() {
@@ -220,7 +173,6 @@ class BudgetProvider extends ChangeNotifier {
 
     try {
       await _db.insertBudget(b);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error adding budget: $e');
@@ -275,7 +227,6 @@ class BudgetProvider extends ChangeNotifier {
 
     try {
       await _db.updateBudgets(changedBudgets);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint(
@@ -301,7 +252,6 @@ class BudgetProvider extends ChangeNotifier {
 
     try {
       await _db.updateBudget(budget);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error updating budget: $e');
@@ -350,7 +300,6 @@ class BudgetProvider extends ChangeNotifier {
 
     try {
       await _db.updateBudgets(changedBudgets);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error transferring budget categories: $e');
@@ -372,7 +321,6 @@ class BudgetProvider extends ChangeNotifier {
 
     try {
       await _db.deleteBudget(id);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error deleting budget: $e');
@@ -422,7 +370,6 @@ class BudgetProvider extends ChangeNotifier {
 
     try {
       await _db.updateBudgets(_budgets);
-      _scheduleCachePersist();
       _notifyLocalMutation();
     } catch (e) {
       debugPrint('BudgetProvider: Error reordering budgets: $e');

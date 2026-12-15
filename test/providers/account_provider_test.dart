@@ -9,26 +9,6 @@ import 'package:money_vibe/providers/account_provider.dart';
 import 'package:money_vibe/providers/sync_provider.dart';
 import 'package:money_vibe/repositories/database_repository.dart';
 import 'package:money_vibe/services/database_manager.dart';
-import 'package:money_vibe/services/startup_cache_service.dart';
-import 'package:money_vibe/services/startup_cache_storage.dart';
-
-class _NoopCacheStorage implements StartupCacheStorage {
-  @override
-  Future<void> clearUser(String userId) async {}
-
-  @override
-  Future<void> deleteFile(String userId, String fileName) async {}
-
-  @override
-  Future<String?> readText(String userId, String fileName) async => null;
-
-  @override
-  Future<void> writeText(
-    String userId,
-    String fileName,
-    String content,
-  ) async {}
-}
 
 class _FakeDatabaseRepository implements DatabaseRepository {
   List<Account> accounts = [];
@@ -164,7 +144,6 @@ void main() {
     DatabaseManager().repository = fakeRepo;
     recordedMutations = [];
     provider = AccountProvider(
-      cacheService: StartupCacheService(storage: _NoopCacheStorage()),
       onLocalMutation: (modules, {serverTimestamps}) async {
         recordedMutations.add((modules, serverTimestamps));
       },

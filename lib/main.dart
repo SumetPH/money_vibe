@@ -30,7 +30,8 @@ import 'services/debug_bootstrap_service.dart';
 import 'services/recurring_notification_service.dart';
 import 'services/reinstall_reminder_service.dart';
 import 'services/splash_service.dart';
-import 'services/startup_cache_service.dart';
+import 'services/legacy_snapshot_cleanup_io.dart'
+    if (dart.library.js_interop) 'services/legacy_snapshot_cleanup_web.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'utils/web_safe_area_insets.dart';
@@ -50,6 +51,7 @@ void main() async {
 
   // Initialize and preserve native splash screen
   SplashService.initialize();
+  unawaited(clearLegacySnapshots());
 
   debugPrint('Main: Starting app initialization...');
 
@@ -113,44 +115,6 @@ void main() async {
       SyncModule.cashFlow: cashFlowProvider.reload,
     },
     priorityModules: ScreenModules.primaryTabs,
-    hydrateCache: () async {
-      final userId = authProvider.userId;
-      if (userId == null || userId.isEmpty) return const {};
-      final results = await Future.wait([
-        accountProvider.hydrateFromCache(userId),
-        transactionProvider.hydrateFromCache(userId),
-        categoryProvider.hydrateFromCache(userId),
-        budgetProvider.hydrateFromCache(userId),
-      ]);
-      final hydrated = <SyncModule, DateTime?>{};
-      if (results[0].hit) hydrated[SyncModule.accounts] = results[0].syncedAt;
-      if (results[1].hit) {
-        hydrated[SyncModule.transactions] = results[1].syncedAt;
-      }
-      if (results[2].hit) hydrated[SyncModule.categories] = results[2].syncedAt;
-      if (results[3].hit) hydrated[SyncModule.budgets] = results[3].syncedAt;
-      return hydrated;
-    },
-    onModuleSynced: (module, syncedAt) async {
-      switch (module) {
-        case SyncModule.accounts:
-        case SyncModule.portfolio:
-          await accountProvider.persistCache(syncedAt: syncedAt);
-          break;
-        case SyncModule.transactions:
-          await transactionProvider.persistCache(syncedAt: syncedAt);
-          break;
-        case SyncModule.categories:
-          await categoryProvider.persistCache(syncedAt: syncedAt);
-          break;
-        case SyncModule.budgets:
-          await budgetProvider.persistCache(syncedAt: syncedAt);
-          break;
-        case SyncModule.recurring:
-        case SyncModule.cashFlow:
-          break;
-      }
-    },
   );
 
   // แจ้ง SyncProvider ทุกครั้งที่ client เขียนข้อมูลเอง เพื่อกัน self-write echo reload
@@ -380,7 +344,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     );
     _routeInformationListener = () {
       if (mounted) {
-        if (widget.authProvider.isLoggedIn && widget.syncProvider.hasBaseline) {
+        if (widget.authProvider.isLoggedIn &&
+            widget.syncProvider.canCheckForChanges) {
           _checkAndSync();
         }
         setState(() {});
@@ -391,11 +356,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _authStateListener = () {
       final userId = widget.authProvider.userId;
       if (userId == _syncUserId) return;
-      final previousUserId = _syncUserId;
       _syncUserId = userId;
-      if (previousUserId != null) {
-        unawaited(StartupCacheService.instance.clearUserCache(previousUserId));
-      }
       widget.syncProvider.reset();
       if (userId != null) {
         unawaited(
@@ -423,13 +384,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed &&
         widget.authProvider.isLoggedIn &&
-        widget.syncProvider.hasBaseline) {
-      _checkAndSync();
+        widget.syncProvider.canCheckForChanges) {
+      _checkAndSync(force: true);
     }
   }
 
-  void _checkAndSync() {
-    widget.syncProvider.checkAndSync().catchError((error, stackTrace) {
+  void _checkAndSync({bool force = false}) {
+    widget.syncProvider.checkAndSync(force: force).catchError((
+      error,
+      stackTrace,
+    ) {
       debugPrint('[MyApp] Background sync failed: $error');
       debugPrintStack(stackTrace: stackTrace);
     });
