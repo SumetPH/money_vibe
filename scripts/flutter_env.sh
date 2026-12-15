@@ -11,33 +11,15 @@ resolve_flutter_env() {
       ;;
   esac
 
-  local config_file="./config/${requested_env}.json"
-
-  if [ ! -f "$config_file" ]; then
-    echo "Missing ${config_file}" >&2
-    echo "Create it from config/${requested_env}.example.json before building." >&2
+  local config_file="./config/neon.json"
+  if [[ "$requested_env" == prod ]]; then
+    config_file="./config/neon.prod.json"
+  fi
+  if [[ ! -f "$config_file" ]]; then
+    echo "Create $config_file from ${config_file%.json}.example.json and set the Neon endpoints." >&2
     exit 1
   fi
-
-  if grep -Eq "service[_-]?role|SUPABASE_SERVICE_ROLE_KEY" "$config_file"; then
-    echo "${config_file} appears to contain a service role key. Use only the public anon key in app builds." >&2
-    exit 1
-  fi
-
-  if ! grep -q '"SUPABASE_URL"' "$config_file"; then
-    echo "${config_file} must define SUPABASE_URL." >&2
-    exit 1
-  fi
-
-  if ! grep -q '"SUPABASE_ANON_KEY"' "$config_file"; then
-    echo "${config_file} must define SUPABASE_ANON_KEY." >&2
-    exit 1
-  fi
-
-  if ! grep -q "\"APP_ENV\"[[:space:]]*:[[:space:]]*\"${requested_env}\"" "$config_file"; then
-    echo "${config_file} must define APP_ENV as \"${requested_env}\"." >&2
-    exit 1
-  fi
+  dart tool/neon/check_config.dart "$config_file" "$requested_env" || exit 1
 
   FLUTTER_ENV_NAME="$requested_env"
   FLUTTER_ENV_CONFIG_FILE="$config_file"

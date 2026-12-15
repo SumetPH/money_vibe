@@ -1,15 +1,15 @@
 schema: spec-driven
 
 context: |
-  Money Vibe is a Flutter personal-finance app using Supabase (cloud-first, no SQLite), Provider, GoRouter, and local device DateTime (ISO8601 without timezone conversion).
+  Money Vibe is a Flutter personal-finance app using Neon (cloud-first, no SQLite), Provider, GoRouter, and local device DateTime (ISO8601 without timezone conversion).
   Follow AGENTS.md for architecture and risk-based testing rules, and docs/design.md for UI/design-system governance.
   Communicate interactive questions, progress updates, and summaries to the user in Thai.
-  New public Supabase tables must include explicit GRANT SELECT, INSERT, UPDATE, DELETE TO authenticated, service_role in the same migration, and the transactions.tags column must not be used.
+  New public Neon tables must include explicit GRANT SELECT, INSERT, UPDATE, DELETE TO authenticated with per-user RLS in the same migration, and the transactions.tags column must not be used.
 
 rules:
   proposal:
     - Clearly state both what changes and what is explicitly out of scope.
-    - Note impact on Supabase schema/migrations, UI design governance, and automated tests where applicable.
+    - Note impact on Neon schema/migrations, UI design governance, and automated tests where applicable.
   specs:
     - Include explicit edge-case, failure, and regression scenarios (empty/corrupt state, offline/network errors, boundary values, invalid input) alongside happy-path scenarios.
     - Keep requirements observable and verifiable without prescribing unnecessary implementation internals.

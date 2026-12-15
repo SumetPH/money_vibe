@@ -74,10 +74,10 @@ When a cached session exists at startup, the authentication provider SHALL compl
 - **THEN** initial data loading proceeds unaffected for valid sessions and sign-in method state records the failure independently without throwing an unhandled exception
 
 ### Requirement: Indexed and column-projected transaction fetching
-Transaction retrieval from Supabase SHALL query only the columns needed by the transaction model, SHALL omit unused columns including `tags`, and SHALL use a composite index ordered by `(user_id, date_time DESC, id DESC)` without requiring exact total row counts on page 1.
+Transaction retrieval from Neon SHALL query only the columns needed by the transaction model, SHALL omit unused columns including `tags`, and SHALL use a composite index ordered by `(user_id, date_time DESC, id DESC)` without requiring exact total row counts on page 1.
 
 #### Scenario: Transaction query avoids full-row wildcard projection
-- **WHEN** the repository fetches transactions from Supabase
+- **WHEN** the repository fetches transactions from Neon
 - **THEN** the query selects only the model columns (`id`, `type`, `amount`, `account_id`, `category_id`, `to_account_id`, `date_time`, `note`, `to_amount`, `foreign_amount`, `foreign_currency`) and omits `tags` and audit columns
 
 #### Scenario: Transaction pagination avoids exact count scan
@@ -102,11 +102,11 @@ When a local startup cache provides valid cached data and timestamps for primary
 - **WHEN** `initialize()` starts with valid cache for `accounts` and `transactions` but a cache miss or corrupted cache for `budgets` or `categories`
 - **THEN** `accounts` and `transactions` become `ready` immediately while only the missing primary-tab module loads in Stage 1 before secondary modules (`recurring`, `cashFlow`) begin
 
-### Requirement: Bounded timeout and safe retry for idempotent Supabase REST reads
-Idempotent Supabase REST reads (`GET`, `HEAD` under `/rest/v1/`) SHALL enforce a bounded per-attempt timeout and retry a limited number of times on timeout, transient transport errors, or `502`/`503`/`504` responses. Non-idempotent REST writes (`POST`, `PATCH`, `PUT`, `DELETE` under `/rest/v1/`) SHALL enforce a bounded timeout and SHALL NEVER be retried automatically, and `4xx` errors SHALL never be retried.
+### Requirement: Bounded timeout and safe retry for idempotent Neon REST reads
+Idempotent Neon REST reads (`GET`, `HEAD` under `/rest/v1/`) SHALL enforce a bounded per-attempt timeout and retry a limited number of times on timeout, transient transport errors, or `502`/`503`/`504` responses. Non-idempotent REST writes (`POST`, `PATCH`, `PUT`, `DELETE` under `/rest/v1/`) SHALL enforce a bounded timeout and SHALL NEVER be retried automatically, and `4xx` errors SHALL never be retried.
 
 #### Scenario: Stalled cold-start REST read recovers via timeout and retry
-- **WHEN** a `GET /rest/v1/...` request stalls past the per-attempt timeout on its first attempt (e.g., after an idle Supabase pool/compute period) and the subsequent retry attempt succeeds
+- **WHEN** a `GET /rest/v1/...` request stalls past the per-attempt timeout on its first attempt (e.g., after an idle Neon pool/compute period) and the subsequent retry attempt succeeds
 - **THEN** the first attempt is aborted once the timeout elapses, the client automatically retries after a short backoff, and the caller receives the successful response without hanging for 30+ seconds
 
 #### Scenario: Transient gateway error on REST read is retried
@@ -114,7 +114,7 @@ Idempotent Supabase REST reads (`GET`, `HEAD` under `/rest/v1/`) SHALL enforce a
 - **THEN** the request is retried up to the configured retry limit and returns the successful response
 
 #### Scenario: Exhausted retries propagate the final error cleanly
-- **WHEN** a `GET /rest/v1/...` request fails or times out across all allowed attempts (e.g., device is offline or Supabase is unreachable)
+- **WHEN** a `GET /rest/v1/...` request fails or times out across all allowed attempts (e.g., device is offline or Neon is unreachable)
 - **THEN** the client stops retrying after the maximum attempt count and propagates the final timeout or network error to the caller so normal error/fallback handling runs
 
 #### Scenario: Stalled REST write fails fast on bounded timeout without retrying
@@ -126,22 +126,22 @@ Idempotent Supabase REST reads (`GET`, `HEAD` under `/rest/v1/`) SHALL enforce a
 - **THEN** the HTTP client does not retry the request and returns or throws the original outcome immediately
 
 ### Requirement: Self-write sync timestamp advancement
-When an authenticated client persists a local mutation to Supabase for a tracked module (`accounts`, `portfolio`, `categories`, `transactions`, `budgets`, `recurring`, or `cashFlow`), the sync coordinator SHALL advance its local sync timestamp for the affected module(s) using the server-recorded `sync_logs` timestamp so that subsequent `checkAndSync()` checks do not treat the device's own write as a remote change requiring a full reload.
+When an authenticated client persists a local mutation to Neon for a tracked module (`accounts`, `portfolio`, `categories`, `transactions`, `budgets`, `recurring`, or `cashFlow`), the sync coordinator SHALL advance its local sync timestamp for the affected module(s) using the server-recorded `sync_logs` timestamp so that subsequent `checkAndSync()` checks do not treat the device's own write as a remote change requiring a full reload.
 
 #### Scenario: Local transaction write does not trigger full transaction reload on next sync check
-- **WHEN** the user saves a transaction on the device, Supabase persistence succeeds, and a subsequent `checkAndSync()` runs with no concurrent edits from other devices
+- **WHEN** the user saves a transaction on the device, Neon persistence succeeds, and a subsequent `checkAndSync()` runs with no concurrent edits from other devices
 - **THEN** the coordinator sees the module's local timestamp is already at or beyond the remote `sync_logs` timestamp and skips re-downloading transactions
 
 #### Scenario: Automatic foreign-exchange rate update does not trigger account reload on next sync check
-- **WHEN** an automatic exchange-rate update persists to Supabase after startup baseline sync and a subsequent `checkAndSync()` runs with no other device edits
+- **WHEN** an automatic exchange-rate update persists to Neon after startup baseline sync and a subsequent `checkAndSync()` runs with no other device edits
 - **THEN** the coordinator advances the `accounts` local timestamp from the server-acknowledged write and skips re-fetching accounts and holdings
 
 #### Scenario: Concurrent edit from another device is still detected
 - **WHEN** device A writes a transaction and advances its local timestamp, and device B subsequently writes another transaction that advances `sync_logs` to a strictly newer server timestamp
-- **THEN** device A's next `checkAndSync()` detects the strictly newer remote timestamp and refreshes the module from Supabase
+- **THEN** device A's next `checkAndSync()` detects the strictly newer remote timestamp and refreshes the module from Neon
 
 #### Scenario: Failed server timestamp acknowledgment degrades safely without skipping remote updates
-- **WHEN** a local mutation succeeds in Supabase but reading or acknowledging the updated server `sync_logs` timestamp fails or times out
+- **WHEN** a local mutation succeeds in Neon but reading or acknowledging the updated server `sync_logs` timestamp fails or times out
 - **THEN** the local mutation remains committed without throwing a user-facing error and the local timestamp is left unchanged so the next sync check safely reconciles from the server
 
 ### Requirement: Decoupled secondary portfolio dataset loading

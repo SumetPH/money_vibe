@@ -76,7 +76,7 @@ OpenSpec (Proposal / Specs / Design / Tasks)
 
 ## Getting Started
 
-Use a new trial identity. For the original Supabase version switch to `main`. Follow the [Neon setup guide](docs/setup/NEON_SETUP.md) to prepare `config/neon.json`. The temporary project is for synthetic data only.
+Follow the [Neon setup guide](docs/setup/NEON_SETUP.md). Use `config/neon.json` for dev and `config/neon.prod.json` for prod.
 
 ```sh
 flutter pub get
@@ -135,7 +135,7 @@ See [`AGENTS.md`](AGENTS.md) for full engineering guidelines.
 - [README.md](README.md) - เอกสารภาพรวมโปรเจกต์ภาษาไทย (Thai Primary)
 - [AGENTS.md](AGENTS.md) - Engineering & AI Agent Governance
 - [design.md](docs/design.md) - Design System & Shared Widgets
-- [SUPABASE_SETUP.md](docs/setup/SUPABASE_SETUP.md) - Cloud Setup Guide
+- [NEON_SETUP.md](docs/setup/NEON_SETUP.md) - Cloud Setup Guide
 - [GOOGLE_AUTH_SETUP.md](docs/setup/GOOGLE_AUTH_SETUP.md) - Google Sign-In, OTP, and dev/prod Auth Setup
 - [IOS_IPA_ALTSTORE.md](docs/setup/IOS_IPA_ALTSTORE.md) - iOS IPA Build Guide (AltStore)
 

@@ -85,6 +85,10 @@ class AuthProvider extends ChangeNotifier {
         'COOKIE' =>
           'ไม่พบเซสชัน กรุณาตรวจสอบการอนุญาตคุกกี้แล้วเข้าสู่ระบบใหม่',
         'DELETE_PENDING' => 'ตรวจอีเมลเพื่อยืนยันการลบบัญชี',
+        'GOOGLE_LINK_UNCONFIRMED' =>
+          'ยังยืนยันการเชื่อม Google ไม่ได้ กรุณาตรวจสอบช่องทางเข้าสู่ระบบอีกครั้ง',
+        'GOOGLE_LINK_FAILED' =>
+          'เชื่อม Google ไม่สำเร็จ กรุณาเลือกบัญชีที่ใช้อีเมลเดียวกัน',
         _ => 'ดำเนินการไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า Neon Auth',
       };
     }
@@ -171,6 +175,7 @@ class AuthProvider extends ChangeNotifier {
       'disableRedirect': true,
     };
     if (kIsWeb) {
+      if (linking) throw const NeonAuthError('GOOGLE_LINK_FAILED');
       body['callbackURL'] = Uri.base.origin;
     } else {
       final google = await _google.authenticate();
@@ -187,9 +192,7 @@ class AuthProvider extends ChangeNotifier {
       final url = result is Map
           ? Uri.tryParse(result['url'] as String? ?? '')
           : null;
-      if (url == null ||
-          url.scheme != 'https' ||
-          url.host != 'accounts.google.com') {
+      if (url == null || !_auth.config.allowsGoogleRedirect(url)) {
         throw const NeonAuthError('GOOGLE_REDIRECT');
       }
       redirectWebTo(url.toString());
@@ -199,6 +202,34 @@ class AuthProvider extends ChangeNotifier {
   });
   Future<bool> signInWithGoogle() => _social(false);
   Future<bool> linkGoogle() => _social(true);
+  Future<bool> linkGoogleWeb(String owner, String idToken) =>
+      _perform(() async {
+        if (owner != userId || owner.isEmpty || idToken.trim().isEmpty) {
+          throw const NeonAuthError('GOOGLE_LINK_FAILED');
+        }
+        // Another tab may have replaced the browser session during the picker.
+        final current = await _auth.call('get-session');
+        if (current is! Map ||
+            current['user'] is! Map ||
+            (current['user'] as Map)['id'] != owner ||
+            current['session'] == null ||
+            userId != owner) {
+          throw const NeonAuthError('NO_SESSION');
+        }
+        try {
+          await _auth.call('link-social', {
+            'provider': 'google',
+            'idToken': {'token': idToken},
+            'disableRedirect': true,
+          });
+        } on NeonAuthError {
+          throw const NeonAuthError('GOOGLE_LINK_FAILED');
+        }
+        await reloadSignInMethods();
+        if (owner != userId || !signInMethodsReady || !hasGoogle) {
+          throw const NeonAuthError('GOOGLE_LINK_UNCONFIRMED');
+        }
+      });
   Future<bool> unlinkGoogle() => _perform(() async {
     if (!canUnlinkGoogle) throw const NeonAuthError('REQUIRE_PASSWORD');
     await _auth.call('unlink-account', {'providerId': 'google'});

@@ -6,7 +6,7 @@
 
 Money Vibe คือแอป Flutter สำหรับจัดการการเงินส่วนบุคคลที่เน้นความเรียบง่าย แต่ทรงพลัง รองรับการใช้งานแบบ **Online-First (PostgreSQL)** เพื่อให้ข้อมูลซิงค์ตรงกันทุกอุปกรณ์แบบ Real-time พร้อมการจัดการพอร์ตการลงทุนที่ครบวงจร โดยพัฒนาด้วยกระบวนการ **AI + Spec-Driven Development** ที่มีกติกา การตรวจดีไซน์ และชุดทดสอบอัตโนมัติกำกับทุกการเปลี่ยนแปลง
 
-**ใช้งาน Neon** · [เปิดแอปครั้งแรก](docs/setup/NEON_SETUP.md) · [ข้อจำกัดการย้ายข้อมูล](docs/neon-migration.md) · [วัดความเร็ว API](docs/neon.md)
+**ใช้งาน Neon** · [เปิดแอปครั้งแรก](docs/setup/NEON_SETUP.md) · [สำรองและกู้คืนข้อมูล](docs/neon-migration.md) · [วัดความเร็ว API](docs/neon.md)
 
 ## ฟีเจอร์หลัก
 
@@ -78,7 +78,7 @@ OpenSpec (Proposal / Specs / Design / Tasks)
 
 ## เริ่มต้นใช้งาน
 
-บน branch `neon` ใช้บัญชีทดสอบใหม่และ [ตั้งค่า config/neon.json](docs/setup/NEON_SETUP.md) เพียงไฟล์เดียว เลือก Neon Web หรือ Neon App ใน VS Code หรือใช้คำสั่งด้านล่าง รุ่น Supabase เดิมอยู่บน `main`
+ดู [วิธีตั้งค่า Neon](docs/setup/NEON_SETUP.md) ใช้ `config/neon.json` สำหรับ dev และ `config/neon.prod.json` สำหรับ prod เลือก Neon Web หรือ Neon App ใน VS Code ได้ทันที
 
 ```sh
 flutter pub get
@@ -139,7 +139,7 @@ flutter test                                       # รัน unit และ wi
 - [README.en.md](README.en.md) - English Project Overview & AI Workflow Showcase
 - [AGENTS.md](AGENTS.md) - มาตรฐานการพัฒนาสำหรับ Developer/Agent
 - [design.md](docs/design.md) - Design System และ Shared Widgets
-- [SUPABASE_SETUP.md](docs/setup/SUPABASE_SETUP.md) - คู่มือตั้งค่าระบบ Cloud
+- [NEON_SETUP.md](docs/setup/NEON_SETUP.md) - คู่มือตั้งค่าระบบ Cloud
 - [GOOGLE_AUTH_SETUP.md](docs/setup/GOOGLE_AUTH_SETUP.md) - ตั้งค่า Google Sign-In, OTP และช่องทางเข้าสู่ระบบแยก dev/prod
 - [IOS_IPA_ALTSTORE.md](docs/setup/IOS_IPA_ALTSTORE.md) - คู่มือ Build สำหรับ iOS (AltStore)
 

@@ -48,6 +48,70 @@ void main() {
     return session;
   }
 
+  test(
+    'web link uses the ID token and checks the original account methods',
+    () async {
+      var linked = false;
+      final session = create((r) async {
+        if (r.url.path.endsWith('/link-social')) {
+          expect(jsonDecode(r.body), {
+            'provider': 'google',
+            'idToken': {'token': 'test-id-token'},
+            'disableRedirect': true,
+          });
+          linked = true;
+          return http.Response('{"status":true}', 200);
+        }
+        expect(r.url.path, endsWith('/list-accounts'));
+        return http.Response(
+          linked
+              ? '[{"providerId":"credential"},{"providerId":"google"}]'
+              : '[{"providerId":"credential"}]',
+          200,
+        );
+      });
+      await session.restore();
+      final auth = AuthProvider.forTesting(session);
+      expect(await auth.linkGoogleWeb('a', 'test-id-token'), isTrue);
+      expect(auth.userId, 'a');
+      expect(auth.hasGoogle, isTrue);
+      expect(auth.hasPassword, isTrue);
+    },
+  );
+
+  test('empty credential or changed account cannot start linking', () async {
+    var requests = 0;
+    final session = create((_) async {
+      requests++;
+      return http.Response('{}', 400);
+    });
+    await session.restore();
+    final auth = AuthProvider.forTesting(session);
+    expect(await auth.linkGoogleWeb('a', ' '), isFalse);
+    expect(await auth.linkGoogleWeb('b', 'test-id-token'), isFalse);
+    expect(requests, 0);
+  });
+
+  for (final status in [200, 403, 503]) {
+    test(
+      'no false link success when unconfirmed or rejected ($status)',
+      () async {
+        final session = create((r) async {
+          if (r.url.path.endsWith('/link-social')) {
+            return http.Response('{}', status);
+          }
+          return http.Response('[{"providerId":"credential"}]', 200);
+        });
+        await session.restore();
+        final auth = AuthProvider.forTesting(session);
+        expect(await auth.linkGoogleWeb('a', 'test-id-token'), isFalse);
+        expect(auth.error, isNotNull);
+        expect(auth.hasGoogle, isFalse);
+        expect(auth.userId, 'a');
+      },
+    );
+  }
+
   test('valid restored session skips token refresh', () async {
     final session = create((r) async {
       expect(r.url.path, endsWith('/list-accounts'));

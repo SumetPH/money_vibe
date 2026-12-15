@@ -8,11 +8,13 @@ class NeonHttpClient extends http.BaseClient {
   final Future<String> Function() accessToken;
   final http.Client _inner;
   final Duration deadline;
+  final Duration readAttemptTimeout;
 
   NeonHttpClient(
     this.config,
     this.accessToken, {
     http.Client? inner,
+    this.readAttemptTimeout = const Duration(seconds: 9),
     this.deadline = const Duration(seconds: 20),
   }) : _inner = inner ?? http.Client();
 
@@ -24,12 +26,10 @@ class NeonHttpClient extends http.BaseClient {
         request.url.userInfo.isNotEmpty) {
       throw StateError('Unexpected Neon request');
     }
-    final abort = Completer<void>();
-    Future<http.StreamedResponse> execute() async {
-      final token = await accessToken();
-      if (abort.isCompleted || token.trim().isEmpty) {
-        throw StateError('No active session');
-      }
+    final read = request.method == 'GET' || request.method == 'HEAD';
+    var expired = false;
+    var abort = Completer<void>();
+    Future<http.StreamedResponse> attempt(String token) async {
       final outgoing =
           http.AbortableRequest(
               request.method,
@@ -54,10 +54,39 @@ class NeonHttpClient extends http.BaseClient {
       );
     }
 
+    Future<http.StreamedResponse> execute() async {
+      final token = await accessToken();
+      if (expired || token.trim().isEmpty) {
+        throw StateError('No active session');
+      }
+      if (!read) return attempt(token);
+
+      // Both attempts, token lookup and backoff share the outer deadline.
+      try {
+        final response = await attempt(token).timeout(readAttemptTimeout);
+        if (!{502, 503, 504}.contains(response.statusCode)) return response;
+      } on TimeoutException {
+        if (!abort.isCompleted) abort.complete();
+      } on http.ClientException {
+        // A transient transport failure is safe to retry on reads only.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (expired) throw TimeoutException('Neon request timed out', deadline);
+      abort = Completer<void>();
+      return attempt(token).timeout(
+        readAttemptTimeout,
+        onTimeout: () {
+          if (!abort.isCompleted) abort.complete();
+          throw TimeoutException('Neon read timed out', readAttemptTimeout);
+        },
+      );
+    }
+
     return execute().timeout(
       deadline,
       onTimeout: () {
-        abort.complete();
+        expired = true;
+        if (!abort.isCompleted) abort.complete();
         throw TimeoutException('Neon request timed out', deadline);
       },
     );

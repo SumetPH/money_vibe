@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'settings_google_link_stub.dart'
+    if (dart.library.js_interop) 'settings_google_link_web.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -103,10 +106,19 @@ class SettingsSignInMethodsSection extends StatelessWidget {
 
   Future<void> _link(BuildContext context, AuthProvider auth) async {
     final messenger = ScaffoldMessenger.of(context);
-    final success = await auth.linkGoogle();
+    final owner = auth.userId;
+    if (owner == null) return;
+    final bool success;
+    if (kIsWeb) {
+      final token = await pickGoogleLinkToken(context);
+      if (token == null || !context.mounted) return;
+      success = await auth.linkGoogleWeb(owner, token);
+    } else {
+      success = await auth.linkGoogle();
+    }
     if (success && !auth.isLoading) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('ดำเนินการเชื่อม Google แล้ว')),
+        const SnackBar(content: Text('เชื่อม Google แล้ว')),
       );
     }
   }

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provides a non-SQLite, per-user local startup cache for core financial datasets so cold app launches render immediately using cached snapshots while revalidating against Supabase in the background.
+Provides a non-SQLite, per-user local startup cache for core financial datasets so cold app launches render immediately using cached snapshots while revalidating against Neon in the background.
 
 ## Requirements
 
@@ -15,18 +15,18 @@ The startup cache SHALL persist JSON snapshots of primary-tab datasets (`account
 
 #### Scenario: Web platform degrades gracefully without local file storage
 - **WHEN** the application runs on Flutter Web in an environment where IndexedDB is unavailable, blocked by browser privacy settings, fails to open, or rejects writes due to quota limits
-- **THEN** cache reads return a cache miss, cache writes/deletes fail silently without throwing unhandled exceptions, and the application falls back cleanly to normal Supabase network loading
+- **THEN** cache reads return a cache miss, cache writes/deletes fail silently without throwing unhandled exceptions, and the application falls back cleanly to normal Neon network loading
 
 #### Scenario: Web platform persists and hydrates primary-tab snapshots across reloads
 - **WHEN** the application runs on Flutter Web with IndexedDB available, persists primary-tab snapshots for an authenticated user, and is later reloaded (including after an idle period)
-- **THEN** cached snapshots for `accounts`, `transactions`, `categories`, and `budgets` are read back from browser storage and hydrated into memory before Supabase network requests complete
+- **THEN** cached snapshots for `accounts`, `transactions`, `categories`, and `budgets` are read back from browser storage and hydrated into memory before Neon network requests complete
 
 #### Scenario: Corrupted Web snapshot is evicted without breaking other datasets
 - **WHEN** a stored Web cache entry for one dataset (e.g., `transactions`) contains invalid JSON or an incompatible schema version while other datasets remain valid
-- **THEN** the corrupted entry is deleted, that dataset falls back to a Supabase fetch, and the remaining valid cached datasets still hydrate normally
+- **THEN** the corrupted entry is deleted, that dataset falls back to a Neon fetch, and the remaining valid cached datasets still hydrate normally
 
 ### Requirement: Instant cold-start hydration of core modules
-On authenticated startup, if valid cached snapshots and timestamps exist for `accounts` (including `portfolio_holdings`), `transactions`, `categories`, and `budgets`, the providers SHALL hydrate their in-memory state from cache before waiting on Supabase queries.
+On authenticated startup, if valid cached snapshots and timestamps exist for `accounts` (including `portfolio_holdings`), `transactions`, `categories`, and `budgets`, the providers SHALL hydrate their in-memory state from cache before waiting on Neon queries.
 
 #### Scenario: Cold start with warm local cache skips loading screen
 - **WHEN** a user opens the app after the OS terminated it and valid cached snapshots exist for `accounts`, `transactions`, `categories`, and `budgets`
@@ -34,28 +34,28 @@ On authenticated startup, if valid cached snapshots and timestamps exist for `ac
 
 #### Scenario: Corrupt or unreadable cache falls back cleanly to network load
 - **WHEN** any cached JSON file (`accounts`, `transactions`, `categories`, or `budgets`) is corrupted, truncated, or fails deserialization
-- **THEN** the startup cache deletes only the corrupted snapshot, treats that dataset's read as a cache miss, and falls back to normal Supabase network loading without failing healthy cached datasets
+- **THEN** the startup cache deletes only the corrupted snapshot, treats that dataset's read as a cache miss, and falls back to normal Neon network loading without failing healthy cached datasets
 
 ### Requirement: Stale-While-Revalidate synchronization against sync_logs
-After hydrating cached modules, the sync coordinator SHALL compare cached module timestamps against remote `sync_logs` and refresh from Supabase only the cached modules whose remote timestamp is strictly newer than the cached timestamp.
+After hydrating cached modules, the sync coordinator SHALL compare cached module timestamps against remote `sync_logs` and refresh from Neon only the cached modules whose remote timestamp is strictly newer than the cached timestamp.
 
 #### Scenario: Unchanged remote data skips full transaction download
 - **WHEN** remote `sync_logs` reports `accounts`, `transactions`, `categories`, and `budgets` have the same `last_updated_at` as their cached snapshots
-- **THEN** the coordinator skips re-fetching those unchanged modules from Supabase and keeps the hydrated snapshots
+- **THEN** the coordinator skips re-fetching those unchanged modules from Neon and keeps the hydrated snapshots
 
 #### Scenario: Newer remote data refreshes and updates local cache
 - **WHEN** remote `sync_logs` reports a newer `last_updated_at` for `accounts`, `transactions`, `categories`, or `budgets` (e.g., edited on another device)
-- **THEN** the coordinator refreshes only the changed module from Supabase, updates in-memory state, and writes the updated snapshot and timestamp to local cache
+- **THEN** the coordinator refreshes only the changed module from Neon, updates in-memory state, and writes the updated snapshot and timestamp to local cache
 
 #### Scenario: Offline or failed sync_logs check preserves hydrated primary tabs
 - **WHEN** remote `sync_logs` fails during background revalidation after cache hydration
 - **THEN** the hydrated primary-tab modules remain ready in memory without downgrading to an error or loading state
 
 ### Requirement: Cache maintenance on local mutations and eviction on sign-out
-Providers SHALL update the local startup cache snapshot and advance its persisted `syncedAt` timestamp (using the server-acknowledged `sync_logs` timestamp when available) after successful Supabase persistence of core entities (`accounts`, `portfolio_holdings`, `transactions`, `categories`, `budgets`), and authentication lifecycle events (`signOut`, user switch, or account deletion) SHALL delete the user's cached files.
+Providers SHALL update the local startup cache snapshot and advance its persisted `syncedAt` timestamp (using the server-acknowledged `sync_logs` timestamp when available) after successful Neon persistence of core entities (`accounts`, `portfolio_holdings`, `transactions`, `categories`, `budgets`), and authentication lifecycle events (`signOut`, user switch, or account deletion) SHALL delete the user's cached files.
 
 #### Scenario: Local transaction or account mutation updates cached snapshot
-- **WHEN** the user creates, updates, reorders, or deletes an account, holding, transaction, category, or budget and Supabase persistence succeeds with a server-acknowledged `sync_logs` timestamp
+- **WHEN** the user creates, updates, reorders, or deletes an account, holding, transaction, category, or budget and Neon persistence succeeds with a server-acknowledged `sync_logs` timestamp
 - **THEN** the corresponding local startup cache snapshot is updated with both the mutated data and the updated `syncedAt` timestamp so the next cold start reflects the change and skips re-downloading unchanged data
 
 #### Scenario: Cold start after local-only edits skips full download
@@ -63,11 +63,11 @@ Providers SHALL update the local startup cache snapshot and advance its persiste
 - **THEN** startup hydration loads the cached snapshot including the new transaction, compares its advanced `syncedAt` against remote `sync_logs`, and skips re-downloading the transaction table
 
 #### Scenario: Missing server timestamp preserves previous cached syncedAt safely
-- **WHEN** a local mutation succeeds in Supabase but the updated server `sync_logs` timestamp cannot be obtained
-- **THEN** the cached snapshot still persists the mutated records while keeping the previous `syncedAt` timestamp so the next startup revalidation safely reconciles from Supabase
+- **WHEN** a local mutation succeeds in Neon but the updated server `sync_logs` timestamp cannot be obtained
+- **THEN** the cached snapshot still persists the mutated records while keeping the previous `syncedAt` timestamp so the next startup revalidation safely reconciles from Neon
 
-#### Scenario: Failed Supabase mutation does not corrupt cached snapshot
-- **WHEN** a local category or budget mutation fails during Supabase persistence and reverts in-memory state
+#### Scenario: Failed Neon mutation does not corrupt cached snapshot
+- **WHEN** a local category or budget mutation fails during Neon persistence and reverts in-memory state
 - **THEN** the startup cache is not overwritten with the failed optimistic mutation
 
 #### Scenario: Sign-out or account deletion clears user cache

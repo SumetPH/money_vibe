@@ -16,7 +16,7 @@ void main() {
           priceUsd: 525.25,
           costBasisUsd: 500,
           logoUrl:
-              'https://example.supabase.co/storage/v1/object/public/stock-logos/u/VOO.png',
+              'https://example.compute.region.aws.neon.tech/image/stock-logos/u/VOO.png',
           peakProfitPct: 12.5,
         ),
       ];
@@ -27,7 +27,7 @@ void main() {
           'id': 'h-1',
           'price_usd': 525.25,
           'logo_url':
-              'https://example.supabase.co/storage/v1/object/public/stock-logos/u/VOO.png',
+              'https://example.compute.region.aws.neon.tech/image/stock-logos/u/VOO.png',
           'peak_profit_pct': 12.5,
         },
       ]);

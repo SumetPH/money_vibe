@@ -98,7 +98,7 @@ class Budget {
           categoryIds = [];
         }
       } else if (categoryIdsRaw.contains(',')) {
-        // Comma-separated format: "uuid1,uuid2" (legacy Supabase format)
+        // Comma-separated format: "uuid1,uuid2" (legacy format)
         categoryIds = categoryIdsRaw
             .split(',')
             .where((s) => s.isNotEmpty)

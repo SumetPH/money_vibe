@@ -34,9 +34,9 @@
 
     <h2>ข้อมูลที่เราเก็บ</h2>
     <ul>
-      <li><strong>ข้อมูลบัญชีผู้ใช้</strong>: อีเมลและรหัสผ่านที่ใช้สมัครและเข้าสู่ระบบ รหัสผ่านจัดการโดย Supabase Auth และจัดเก็บแบบเข้ารหัส (hash) เราไม่เห็นรหัสผ่านของคุณ</li>
+      <li><strong>ข้อมูลบัญชีผู้ใช้</strong>: อีเมลและรหัสผ่านที่ใช้สมัครและเข้าสู่ระบบ รหัสผ่านจัดการโดย Neon Auth และจัดเก็บแบบเข้ารหัส (hash) เราไม่เห็นรหัสผ่านของคุณ</li>
       <li><strong>ข้อมูลการเงินที่คุณบันทึกเอง</strong>: บัญชี ยอดเงิน รายการรับจ่าย หมวดหมู่ งบประมาณ รายการประจำ หุ้นและการซื้อขาย แผนการลงทุน และบันทึกช่วยจำ</li>
-      <li><strong>รูปภาพ</strong>: รูปที่คุณเลือกเป็นไอคอนบัญชีจะถูกอัปโหลดไปเก็บใน Supabase Storage ส่วนภาพหน้าจอรายการซื้อขายที่ใช้ดึงข้อมูลอัตโนมัติ (OCR) จะประมวลผลบนเครื่องของคุณเท่านั้น ไม่มีการอัปโหลด</li>
+      <li><strong>รูปภาพ</strong>: รูปที่คุณเลือกเป็นไอคอนบัญชีจะถูกอัปโหลดไปเก็บใน Neon Object Storage เมื่อเปิดบริการ ผู้ที่มีลิงก์สามารถดูรูปได้ ส่วนภาพหน้าจอรายการซื้อขายที่ใช้ดึงข้อมูลอัตโนมัติ (OCR) จะประมวลผลบนเครื่องของคุณเท่านั้น ไม่มีการอัปโหลด</li>
       <li><strong>ข้อมูลบนเครื่อง</strong>: การตั้งค่าแอป และ Finnhub API key (ถ้าคุณใส่) เก็บไว้บนเครื่องของคุณเท่านั้น โดย API key อยู่ใน secure storage ของระบบปฏิบัติการ</li>
     </ul>
     <p>แอปไม่ใช้โฆษณา ไม่ใช้เครื่องมือวิเคราะห์หรือติดตามพฤติกรรม (analytics/tracking) ไม่ขอตำแหน่งที่ตั้ง รายชื่อผู้ติดต่อ หรือข้อมูลบัญชีธนาคารจริงของคุณ</p>
@@ -46,7 +46,7 @@
 
     <h2>ผู้ให้บริการภายนอก</h2>
     <ul>
-      <li><strong>Supabase</strong>: ฐานข้อมูล ระบบยืนยันตัวตน ที่เก็บไฟล์ และการส่งอีเมลยืนยันหรือรหัสตั้งรหัสผ่านใหม่ ข้อมูลของคุณแยกตามผู้ใช้ด้วย Row Level Security</li>
+      <li><strong>Neon</strong>: ฐานข้อมูล ระบบยืนยันตัวตน ที่เก็บไฟล์ และการส่งอีเมลยืนยันหรือรหัสตั้งรหัสผ่านใหม่ ข้อมูลของคุณแยกตามผู้ใช้ด้วย Row Level Security</li>
       <li><strong>Finnhub</strong>: เมื่อคุณใส่ API key ของตัวเอง แอปจะส่งสัญลักษณ์หุ้น (ticker) และ API key นั้นไปยัง Finnhub เพื่อดึงราคาและข้อมูลบริษัท</li>
       <li><strong>Frankfurter</strong>: แอปส่งรหัสสกุลเงินเพื่อดึงอัตราแลกเปลี่ยน ไม่มีข้อมูลส่วนตัวรวมอยู่ด้วย</li>
     </ul>
@@ -79,9 +79,9 @@
 
     <h2>Data we collect</h2>
     <ul>
-      <li><strong>Account data</strong>: the email address and password you use to sign up and sign in. Passwords are handled and hashed by Supabase Auth; we never see them.</li>
+      <li><strong>Account data</strong>: the email address and password you use to sign up and sign in. Passwords are handled and hashed by Neon Auth; we never see them.</li>
       <li><strong>Financial data you enter</strong>: accounts, balances, transactions, categories, budgets, recurring items, stock holdings and trades, investment plans, and notes.</li>
-      <li><strong>Photos</strong>: images you choose as account icons are uploaded to Supabase Storage. Trade screenshots used for text recognition (OCR) are processed on your device only and are never uploaded.</li>
+      <li><strong>Photos</strong>: images you choose as account icons are uploaded to Neon Object Storage when enabled. Anyone with the link can view an uploaded icon. Trade screenshots used for text recognition (OCR) are processed on your device only and are never uploaded.</li>
       <li><strong>On-device data</strong>: app settings and your Finnhub API key (if provided) stay on your device; the API key is kept in the operating system's secure storage.</li>
     </ul>
     <p>The app shows no ads, uses no analytics or tracking, and does not access your location, contacts, or real bank accounts.</p>
@@ -91,7 +91,7 @@
 
     <h2>Third-party services</h2>
     <ul>
-      <li><strong>Supabase</strong>: database, authentication, file storage, and delivery of verification and password reset emails. Your data is isolated per user with Row Level Security.</li>
+      <li><strong>Neon</strong>: database, authentication, file storage, and delivery of verification and password reset emails. Your data is isolated per user with Row Level Security.</li>
       <li><strong>Finnhub</strong>: when you provide your own API key, the app sends stock tickers and that key to Finnhub to fetch prices and company profiles.</li>
       <li><strong>Frankfurter</strong>: receives currency codes to return exchange rates; no personal data is included.</li>
     </ul>

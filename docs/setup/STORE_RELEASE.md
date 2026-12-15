@@ -2,54 +2,16 @@
 
 ขั้นตอนเตรียม Money Vibe ขึ้น App Store / Google Play งานในไฟล์นี้ต้องทำเองนอกโค้ด
 
-> ทดสอบกับ Supabase project แยกก่อนตาม [STORE_TEST.md](STORE_TEST.md)
+ทดสอบกับฐานแยกตาม [STORE_TEST.md](STORE_TEST.md)
 
-## 0. Supabase plan
-- **Free:** ใช้ได้ แต่ไม่มี daily backup, project ที่ไม่มีการใช้งานประมาณ 1 สัปดาห์จะถูก pause และ**ต้องตั้ง custom SMTP** ไม่งั้นแก้ email template ไม่ได้ ([changelog](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)) ซึ่งทำให้ลืมรหัสผ่านใช้ไม่ได้ (อีเมลจะมีแค่ลิงก์ ไม่มีรหัส OTP)
-- **Pro (แนะนำสำหรับข้อมูลการเงินของผู้ใช้จริง):** มี daily backup, ไม่ pause และใช้ leaked password protection ได้
-- ถ้าใช้ free ให้สำรองข้อมูลเองเป็นระยะด้วย `supabase db dump`
-- ตรวจโควตาล่าสุดที่ https://supabase.com/pricing
-
-## 1. Supabase (prod)
-
-### Edge Functions
-- [ ] ลบ function ที่เลิกใช้แล้ว (ใช้ข้อมูล Yahoo ซึ่งไม่ได้รับอนุญาต และ LLM proxy ที่เปิดให้ใครก็เรียกได้)
-  ```bash
-  supabase functions delete yfinance --project-ref <prod-ref>
-  supabase functions delete llm-portfolio-analyze --project-ref <prod-ref>
-  ```
-- [ ] Deploy `mirror-stock-logo` เวอร์ชันใหม่ (`supabase/functions/mirror-stock-logo/index.ts`) ที่ต้อง login และดึงได้เฉพาะ host ของ Finnhub
-- [ ] Deploy `delete-account` (`supabase/functions/delete-account/index.ts`)
-- [ ] เปิด **Verify JWT** ของทั้งสอง function ไว้ (เป็นค่า default)
-  ```bash
-  supabase functions deploy mirror-stock-logo --project-ref <prod-ref>
-  supabase functions deploy delete-account --project-ref <prod-ref>
-  ```
-- [ ] (เฉพาะถ้ามี web build) ตั้ง secret `ALLOWED_ORIGINS=https://your-web-domain` ถ้าไม่ตั้งไว้ function จะไม่ส่ง CORS header (แอปมือถือไม่ต้องใช้)
-
-### Database
-- [ ] รัน migration `supabase/migrations/20261006120000_harden_store_release.sql`
-  - เพิ่ม `ON DELETE CASCADE` ให้ `sync_logs` (ไม่งั้นลบ user ไม่ได้)
-  - แก้ trigger ของ sync log ไม่ให้ insert ระหว่างที่ user กำลังถูกลบ
-  - ลบ RPC `delete_user()` ตัวเก่า
-  - ตัด SVG ออกจาก bucket `stock-logos`
-- [ ] (ไม่บังคับ) ลบไฟล์โลโก้เก่าที่อยู่ที่ root ของ bucket `stock-logos` (ไม่อยู่ใต้ `{uid}/`) ซึ่งสร้างจาก function เวอร์ชันเก่า
-
-### Auth (Dashboard → Authentication)
-- [ ] Minimum password length = 8 (ให้ตรงกับ validation ตอนสมัครในแอป)
-- [ ] เปิด **Leaked password protection** (เฉพาะ Pro)
-- [ ] ตั้ง **custom SMTP** (Authentication → SMTP Settings) **ก่อน**แก้ email template ตัวอย่างกับ Resend:
-  - Host `smtp.resend.com`, Port `465`, Username `resend`, Password = Resend API key
-  - Sender: ใช้อีเมลจาก domain ที่ยืนยันใน Resend แล้ว (`onboarding@resend.dev` ส่งได้เฉพาะอีเมลเจ้าของบัญชี Resend จึงใช้ได้แค่ตอนเทส)
-  - เหตุผล: free tier ที่ใช้ SMTP ในตัวแก้ template ไม่ได้ และส่งอีเมลได้จำกัดมาก
-- [ ] เปิด **Confirm email**
-- [ ] Email Templates → **Reset Password** (หลังตั้ง custom SMTP แล้ว): ใส่รหัส `{{ .Token }}` ในเนื้อหาอีเมล (แอปให้กรอกรหัสนี้ ไม่ได้ใช้ลิงก์) เช่น `รหัสสำหรับตั้งรหัสผ่านใหม่ของคุณคือ {{ .Token }} (ใช้ได้ภายใน 1 ชั่วโมง)`
-- [ ] ตรวจ rate limit ของ sign up / sign in / email
-- [ ] (แนะนำ) เปิด CAPTCHA (hCaptcha/Turnstile)
+## 1. Neon (prod)
+- [ ] ตั้ง [Neon Auth และ Data API](NEON_SETUP.md) แล้วตรวจ `config/neon.prod.json` ว่าใช้ APP_ENV=prod และชี้ฐานถูกต้อง
+- [ ] ทดสอบการยืนยันอีเมล รีเซ็ตรหัสผ่านด้วย OTP และลบบัญชีด้วยบัญชีจำลอง
+- [ ] หากเปิดใช้รูป ให้ตรวจ Neon Function, Object Storage และการลบไฟล์ของผู้ใช้
 
 ## 2. Privacy Policy
-- [ ] เผยแพร่หน้า Privacy Policy (ระบุว่าเก็บอีเมลและข้อมูลการเงินไว้ใน Supabase, ส่ง ticker ไป Finnhub เมื่อผู้ใช้ใส่ key เอง, ใช้ Frankfurter ดึงอัตราแลกเปลี่ยน และวิธีลบบัญชี)
-- [ ] ใส่ `PRIVACY_POLICY_URL` ใน `config/prod.json` (ดู `config/prod.example.json`) แล้วลิงก์จะแสดงใน ตั้งค่า → เกี่ยวกับ
+- [ ] เผยแพร่หน้า Privacy Policy (ระบุว่าเก็บอีเมลและข้อมูลการเงินไว้ใน Neon, ส่ง ticker ไป Finnhub เมื่อผู้ใช้ใส่ key เอง, ใช้ Frankfurter ดึงอัตราแลกเปลี่ยน และวิธีลบบัญชี)
+- [ ] ใส่ `PRIVACY_POLICY_URL` ใน `config/neon.prod.json` (ดู `config/neon.prod.example.json`) แล้วลิงก์จะแสดงใน ตั้งค่า → เกี่ยวกับ
 - [ ] ใส่ URL เดียวกันใน App Store Connect และ Play Console
 
 ## 3. Android (Google Play)
@@ -87,9 +49,7 @@
 - Yahoo ล้มเหลวให้คงราคาเดิมตามกติกา snapshot ครบทั้งพอร์ต; ไม่มีการสลับผู้ให้บริการอัตโนมัติ
 - พอร์ตหุ้นไทยไม่มีราคาอัตโนมัติ ต้องกรอกเองในช่อง "ราคาปัจจุบัน"
 - Yahoo เป็น endpoint ไม่เป็นทางการ อาจถูกจำกัดหรือเปลี่ยนรูปแบบได้
-- Flutter Web build ส่วนตัวเรียก Yahoo ตรงไม่ได้ (ไม่มี CORS header) จึงเรียกผ่าน edge function `yahoo-quote` (ต้อง login) แทน; Store build ไม่เรียก function นี้เลย
-  - deploy ไป project ที่ web build ส่วนตัวใช้: `supabase functions deploy yahoo-quote --project-ref <ref>`
-  - ตั้ง secret `ALLOWED_ORIGINS` ให้มี origin ของ web (เช่น `http://localhost:5000,https://your-web-domain`) ไม่งั้น browser ยังบล็อก CORS
+  - ดูวิธีตั้งค่าใน [บริการเสริม](NEON_SETUP.md#บริการเสริม)
 
 ### สถานะการเชื่อม Yahoo สำหรับ build ส่วนตัว
 

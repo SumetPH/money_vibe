@@ -136,4 +136,54 @@ void main() {
     await aborted.future.timeout(const Duration(seconds: 1));
     await body.close();
   });
+  test('only safe reads retry once on transient failures', () async {
+    for (final method in ['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE']) {
+      for (final status in [401, 502, 503, 504, 0]) {
+        var calls = 0;
+        final client = NeonHttpClient(
+          config,
+          () async => 'token',
+          inner: MockClient((_) async {
+            calls++;
+            if (status == 0) throw http.ClientException('offline');
+            return http.Response('', status);
+          }),
+        );
+        addTearDown(client.close);
+        final result = client.send(
+          http.Request(method, Uri.parse('$url/accounts')),
+        );
+        if (status == 0) {
+          await expectLater(result, throwsA(isA<http.ClientException>()));
+        } else {
+          expect((await result).statusCode, status);
+        }
+        expect(
+          calls,
+          {'GET', 'HEAD'}.contains(method) && status != 401 ? 2 : 1,
+        );
+      }
+    }
+  });
+
+  test('stalled first read is aborted before retry', () async {
+    var calls = 0;
+    var aborted = false;
+    final client = NeonHttpClient(
+      config,
+      () async => 'token',
+      readAttemptTimeout: const Duration(milliseconds: 20),
+      inner: MockClient.streaming((request, _) async {
+        if (++calls == 1) {
+          await (request as http.AbortableRequest).abortTrigger;
+          aborted = true;
+        }
+        return http.StreamedResponse(const Stream.empty(), 200);
+      }),
+    );
+    addTearDown(client.close);
+    expect((await client.get(Uri.parse('$url/accounts'))).statusCode, 200);
+    expect(calls, 2);
+    expect(aborted, isTrue);
+  });
 }

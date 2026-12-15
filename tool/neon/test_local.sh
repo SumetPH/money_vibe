@@ -17,28 +17,22 @@ CREATE SCHEMA auth;
 GRANT USAGE ON SCHEMA auth TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
   AS $$ SELECT current_setting('test.subject', true)::uuid $$;
+CREATE SCHEMA neon_auth;
+CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY);
+INSERT INTO neon_auth."user" VALUES
+  ('00000000-0000-4000-8000-000000000001'),
+  ('00000000-0000-4000-8000-000000000002'),
+  ('00000000-0000-4000-8000-000000000003');
 SQL
-python3 "$migration/bootstrap.py" | psql -Xq -v ON_ERROR_STOP=1
+baseline="$migration/../../../neon/migrations/0001_baseline.sql"
+psql -Xq -v ON_ERROR_STOP=1 -f "$baseline"
 psql -X -v ON_ERROR_STOP=1 -f "$migration/test.sql"
-
-createdb destination
-psql -X -v ON_ERROR_STOP=1 -d destination <<'SQL'
-CREATE SCHEMA auth;
-GRANT USAGE ON SCHEMA auth TO authenticated;
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
-  AS $$ SELECT current_setting('test.subject', true)::uuid $$;
-SQL
-python3 "$migration/bootstrap.py" | psql -Xq -v ON_ERROR_STOP=1 -d destination
-export PGSERVICEFILE="$work/pg_service.conf" MV_SOURCE=source MV_TARGET=target
-printf '[source]\nhost=%s\ndbname=financial\n[target]\nhost=%s\ndbname=destination\n' "$work" "$work" > "$PGSERVICEFILE"
-uv run "$migration/transfer.py"
-uv run "$migration/transfer.py" --apply
-if uv run "$migration/transfer.py" --apply >"$work/repeat.log" 2>&1; then
-  echo 'Expected non-empty target rejection' >&2
+if psql -Xq -v ON_ERROR_STOP=1 -f "$baseline" >"$work/repeat.log" 2>&1; then
+  echo 'Expected existing database rejection' >&2
   exit 1
 fi
-grep 'Destination has ownership records' "$work/repeat.log"
-psql -X -v ON_ERROR_STOP=1 -d destination <<'SQL'
+grep 'Use an empty Neon Data API database' "$work/repeat.log"
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
 SET ROLE authenticated;
 SET test.subject='00000000-0000-4000-8000-000000000001';
 DO $$ BEGIN
@@ -49,16 +43,7 @@ DELETE FROM public.transactions WHERE id='deposit';
 DO $$ BEGIN ASSERT (SELECT cash_balance FROM public.accounts WHERE id='portfolio') = 0; END $$;
 SQL
 
-# A standalone deployment uses Neon Auth UUIDs. Model the managed table and
-# confirm that deleting one identity cascades without removing another user's data.
-psql -X -v ON_ERROR_STOP=1 -d destination <<'SQL'
-CREATE SCHEMA neon_auth;
-CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY);
-INSERT INTO neon_auth."user" SELECT id FROM mv_private.users;
-INSERT INTO neon_auth."user" VALUES ('00000000-0000-4000-8000-000000000003');
-SQL
-psql -X -v ON_ERROR_STOP=1 -d destination -f "$migration/standalone.sql"
-psql -X -v ON_ERROR_STOP=1 -d destination <<'SQL'
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
 SET ROLE authenticated;
 SET test.subject='00000000-0000-4000-8000-000000000003';
 INSERT INTO public.accounts(id, user_id, name, type, start_date, icon, color)

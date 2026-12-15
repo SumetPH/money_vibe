@@ -56,6 +56,17 @@ class NeonConfig {
     return NeonConfig._(data, auth, function);
   }
 
+  bool allowsGoogleRedirect(Uri url) {
+    if (url.scheme != 'https' || url.userInfo.isNotEmpty || url.port != 443) {
+      return false;
+    }
+    if (url.host == 'accounts.google.com') return true;
+    // Managed Better Auth may start OAuth on this branch before redirecting to Google.
+    return url.origin == auth.origin &&
+        url.path == '${auth.path}/sign-in/social/init' &&
+        (url.queryParameters['token']?.isNotEmpty ?? false);
+  }
+
   String get namespace =>
       'standalone_${endpoint.host}_${endpoint.pathSegments.join('_')}';
 }

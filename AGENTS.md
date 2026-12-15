@@ -13,25 +13,25 @@
 ## ภาพรวมโปรเจกต์
 
 - แอปนี้เป็น Flutter app สำหรับจัดการการเงินส่วนบุคคล
-- ใช้ Supabase เป็น backend หลัก
+- ใช้ Neon เป็น backend หลัก
 - ใช้ `Provider` สำหรับ state management
 - ใช้ `GoRouter` สำหรับ top-level navigation และ auth/setup redirect
-- โครงสร้างข้อมูลหลักวิ่งผ่าน `DatabaseRepository` และ `SupabaseRepository`
+- โครงสร้างข้อมูลหลักวิ่งผ่าน `DatabaseRepository` และ `NeonRepository`
 
 ## กฎสำคัญด้านข้อมูล
 
-- ใช้ Supabase เท่านั้น ห้ามเพิ่มหรือพาโค้ดกลับไปพึ่ง SQLite
-- หากมีการแก้ schema database ให้สร้างหรือแก้ migration ใน `supabase/migrations`
-- apply migration ด้วย Supabase CLI (`supabase db push`)
+- ใช้ Neon เท่านั้น ห้ามเพิ่มหรือพาโค้ดกลับไปพึ่ง SQLite
+- หากมีการแก้ schema database ให้สร้างหรือแก้ migration ใน `neon/migrations`
+- ใช้ psql พร้อม ON_ERROR_STOP=1 กับฐานเป้าหมายที่ตรวจแล้ว รัน baseline เฉพาะฐานใหม่
 - การเก็บเวลาใช้ local time ตามเครื่องผู้ใช้
 - ห้ามแปลง timezone ไปมาเองตอนอ่านหรือเขียนข้อมูล
 - ใช้ ISO8601 เมื่อต้อง serialize วันที่เวลาเข้า database
 - ห้ามใช้งานคอลัมน์ `tags` ของ transactions
-- ตารางใหม่ใน `public` ต้องมี `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated, service_role` ใน migration เดียวกับที่สร้างตาราง (Supabase ไม่ grant อัตโนมัติแล้ว)
+- ตารางใหม่ใน `public` ต้องมี `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` พร้อม RLS และ policy แยกผู้ใช้ใน migration เดียวกับที่สร้างตาราง
 
 ## Architecture ที่ควรยึดตาม
 
-- เพิ่มหรือลดความสามารถด้านข้อมูลผ่าน `DatabaseRepository` ก่อน แล้วค่อย implement ใน `SupabaseRepository` หรือ adapter ที่เกี่ยวข้อง
+- เพิ่มหรือลดความสามารถด้านข้อมูลผ่าน `DatabaseRepository` ก่อน แล้วค่อย implement ใน `NeonRepository` หรือ adapter ที่เกี่ยวข้อง
 - Logic ด้านการดึง/บันทึกข้อมูลควรอยู่ใน repository, service, provider หรือ widget helper ที่เหมาะสม ไม่ยัดไว้ใน UI ตรง ๆ
 - ใช้ `Provider` เป็นทางหลักในการเชื่อม UI กับ state
 

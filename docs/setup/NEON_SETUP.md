@@ -1,6 +1,13 @@
-# ลอง Money Vibe บน Neon
+# Money Vibe บน Neon
 
-บน branch `neon` ให้ใช้ **บัญชีทดสอบใหม่** แอปใช้ Neon Auth สำหรับล็อกอิน และ Neon Data API สำหรับข้อมูลการเงิน ไม่อ่านผู้ใช้ รหัสผ่าน หรือรายการเดิมจาก Supabase รุ่นเดิมสำหรับเปรียบเทียบอยู่บน `main`
+แอปใช้ Neon Auth และ Neon Data API ถ้าตั้งฐานและนำเข้าข้อมูลแล้วให้ใช้ config เดิม **ไม่ต้องรัน SQL ซ้ำ**
+
+| Environment | ไฟล์ในเครื่อง | ต้นแบบ |
+| --- | --- | --- |
+| dev | `config/neon.json` | `config/neon.example.json` |
+| prod | `config/neon.prod.json` | `config/neon.prod.example.json` |
+
+รัน `flutter pub get` ก่อนตรวจ config หรือ build ครั้งแรก สคริปต์ build ใช้ prod เมื่อไม่ระบุ env สร้างไฟล์จากต้นแบบแล้วใส่ URL ของฐานที่ต้องการใช้จริง ห้ามใช้ค่าตัวอย่าง ตรวจ config ได้ด้วย `dart tool/neon/check_config.dart config/neon.prod.json prod` โดยไม่เชื่อมฐาน ค่า `DATABASE_BACKEND` เดิมไม่มีผลต่อการเลือกฐาน
 
 ## ถ้ามี config/neon.json ในเครื่องแล้ว
 
@@ -22,12 +29,13 @@ flutter run -d chrome --web-port=7358 --dart-define-from-file=config/neon.json
 flutter run --flavor dev --dart-define-from-file=config/neon.json
 ```
 
+ถ้ามีบัญชีแล้วให้เข้าสู่ระบบได้เลย สำหรับการทดสอบด้วยบัญชีใหม่
+
 1. กดสมัครสมาชิก ใช้อีเมลทดสอบกับรหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร ห้ามใช้รหัสผ่านบัญชีจริง
 2. สร้างบัญชีเงินสดชื่อ “ทดสอบ Neon” และบันทึกค่าใช้จ่ายจำลอง 1 รายการ
 3. ปิดแล้วเปิดใหม่ ตรวจว่ารายการยังอยู่ ลองอีกครั้งหลังทิ้งไว้ 20 นาที และข้ามคืน ถ้าเจอ Pending ให้จดว่าเกิดกับ `get-session`, `token` หรือคำขอใต้ `rest/v1`
-4. หากจะเทียบกับรุ่นเดิม ให้ใช้เบราว์เซอร์และเครือข่ายเดียวกัน แยกพอร์ตของทั้งสองรุ่น เปิดด้วยปริมาณข้อมูลใกล้กัน และวัดจากเปิดหน้าจนเห็นยอดเงิน
 
-**โปรเจกต์ชั่วคราวมีอายุจำกัด** ข้อมูลจะหายเมื่อโปรเจกต์หมดอายุ ใช้เฉพาะข้อมูลจำลอง อย่านำเข้าประวัติการเงินจริง ถ้าไม่มีปุ่ม Google หรืออัปโหลดรูปไม่ได้ ดูหัวข้อบริการเสริมด้านล่าง
+ถ้าใช้โปรเจกต์ชั่วคราว ให้ใช้ข้อมูลจำลองเท่านั้น
 
 ## ถ้าอยากเก็บโปรเจกต์ทดลองไว้ใช้ต่อ
 
@@ -42,7 +50,7 @@ npx --yes neonctl@9.15.5 claim accept
 ## ถ้าต้องเตรียมฐานใหม่
 
 1. ใน Neon สร้างโปรเจกต์ Free แยกสำหรับทดสอบ เปิด [Managed Better Auth](https://neon.com/docs/auth/overview) แบบอีเมลและรหัสผ่าน และ [Data API](https://neon.com/docs/data-api/get-started) ให้ใช้ Auth ของ branch เดียวกัน อนุญาต origin ของเว็บที่จะใช้ เช่น `http://localhost:7358`
-2. ใช้ฐานว่างที่มี `auth.uid()` และ `neon_auth."user"` แล้ว เตรียม Python 3.10+ กับ psql ตั้งค่า PostgreSQL service ใน `~/.pg_service.conf` ด้วยค่าจากหน้า Connect เลือก host แบบ direct ตั้ง TLS ให้ตรวจใบรับรองได้ เก็บรหัสผ่านใน `~/.pgpass` สิทธิ์ 0600 หรือให้ psql ถาม
+2. ใช้ฐานว่างที่มี `auth.uid()` และ `neon_auth."user"` แล้ว เตรียม psql ตั้งค่า PostgreSQL service ใน `~/.pg_service.conf` ด้วยค่าจากหน้า Connect เลือก host แบบ direct ตั้ง TLS ให้ตรวจใบรับรองได้ เก็บรหัสผ่านใน `~/.pgpass` สิทธิ์ 0600 หรือให้ psql ถาม
 3. ตรวจปลายทางก่อนสร้างตาราง ตัวอย่างนี้ใช้ชื่อ service ว่า `mv_neon_dev`
 
 ```ini
@@ -59,15 +67,13 @@ export MV_TARGET=mv_neon_dev
 PGSERVICE="$MV_TARGET" psql -X -c '\conninfo'
 ```
 
-4. เมื่อยืนยันว่าเป็นฐานทดสอบว่างแล้ว ให้รันทั้งสองขั้นตามลำดับ **หยุดทันทีหากเกิดข้อผิดพลาด** คำสั่งแรกสร้างตาราง สิทธิ์แยกผู้ใช้และฟังก์ชันการเงิน คำสั่งที่สองผูกข้อมูลกับ UUID ใน Neon Auth เพื่อให้ข้อมูลถูกลบตามเจ้าของบัญชี
+4. เมื่อยืนยันว่าเป็นฐานทดสอบว่างแล้ว ให้สร้างตาราง สิทธิ์แยกผู้ใช้ ฟังก์ชันการเงิน และ foreign key ไปยัง Neon Auth ใน transaction เดียว
 
 ```sh
-set -o pipefail
-python3 tool/neon/migration/bootstrap.py | PGSERVICE="${MV_TARGET:?missing target}" psql -X -v ON_ERROR_STOP=1
-PGSERVICE="${MV_TARGET:?missing target}" psql -X -v ON_ERROR_STOP=1 -f tool/neon/migration/standalone.sql
+PGSERVICE="${MV_TARGET:?missing target}" psql -X -v ON_ERROR_STOP=1 -f neon/migrations/0001_baseline.sql
 ```
 
-5. ตรวจว่าได้ `COMMIT` ทั้งสองครั้ง แล้ว refresh schema ใน Neon Data API สคริปต์อ่านไฟล์ SQL เดิมใน repo เท่านั้น ไม่เชื่อมต่อ Supabase ถ้ามีตารางแล้ว อย่าล้างฐานเพื่อรันซ้ำ
+5. ตรวจว่าได้ `COMMIT` แล้ว refresh schema ใน Neon Data API หากมีข้อมูลอยู่แล้วให้ใช้เฉพาะ migration ใหม่ที่ยังไม่เคยรัน
 6. คัดลอก [ไฟล์ตัวอย่าง](../../config/neon.example.json) เพียงครั้งแรก แล้วแก้ URL ให้ตรงกับโปรเจกต์ของคุณ
 
 ```sh
@@ -95,8 +101,8 @@ cp -n config/neon.example.json config/neon.json
 cd neon/functions
 npm ci
 npm test
-neon functions deploy money-vibe --src index.mjs --env MV_BUCKET=money-vibe
-neon functions get money-vibe
+neon functions deploy moneyvibe --src index.mjs --env MV_BUCKET=money-vibe
+neon functions get moneyvibe
 ```
 
 ใส่ `invocation_url` ที่ได้ใน `NEON_FUNCTION_URL` แล้ว build ใหม่ ฟังก์ชันใช้กุญแจจาก Neon ฝั่งเซิร์ฟเวอร์ รูปที่อัปโหลดเปิดได้โดยผู้ที่มีลิงก์ ใช้เฉพาะรูปไอคอนและโลโก้ การลบบัญชีเมื่อตั้งฟังก์ชันแล้วจะลบรูปก่อนส่งคำขอลบตัวตน จึงควรทดสอบกับผู้ใช้จำลองเท่านั้น
@@ -105,12 +111,12 @@ neon functions get money-vibe
 
 | อาการ | ตรวจอะไร |
 |---|---|
-| เห็นหน้าตั้งค่า | ใช้ config/neon.json เพียงไฟล์เดียว ตรวจ URL ทั้งสองว่าชี้ branch และฐานเดียวกัน |
+| เห็นหน้าตั้งค่า | ใช้ไฟล์ตาม environment ตรวจ URL ทั้งสองว่าชี้ branch และฐานเดียวกัน |
 | ล็อกอินแล้วกลับมาหน้าเดิม | ตรวจว่าอนุญาตคุกกี้และ origin ของเว็บ และโปรเจกต์ยังไม่หมดอายุ |
-| ล็อกอินได้แต่ไม่เห็นข้อมูลเดิม | บัญชี Neon แยกจาก Supabase แม้ใช้อีเมลเดียวกัน |
+| ล็อกอินได้แต่ไม่เห็นข้อมูลเดิม | ตรวจฐานและ UUID ของผู้ใช้ที่ทำ restore |
 | ได้ 401 หรือ 403 | ตรวจ token, การเชื่อม Auth กับ Data API และสิทธิ์ของ role authenticated |
 | บันทึกแล้ว timeout | ตรวจรายการก่อนกดซ้ำ เพราะเซิร์ฟเวอร์อาจบันทึกแล้ว |
 
-แอปรอคำขอ Auth ครั้งละไม่เกิน 10 วินาที และจำกัดคำขอข้อมูลรวมเวลารอ token ไว้ 20 วินาที เมื่อ token ใกล้หมดอายุ คำขอพร้อมกันจะรอการต่ออายุครั้งเดียว ถ้าเซสชันหมดอายุ ต้องเข้าสู่ระบบใหม่
+แอปรอคำขอ Auth ครั้งละไม่เกิน 10 วินาที และจำกัดคำขอข้อมูลรวมเวลารอ token ไว้ 20 วินาที โดย GET/HEAD ลองใหม่ได้หนึ่งครั้งเมื่อ timeout, network error หรือ 502–504 เมื่อ token ใกล้หมดอายุ คำขอพร้อมกันจะรอการต่ออายุครั้งเดียว ถ้าเซสชันหมดอายุ ต้องเข้าสู่ระบบใหม่
 
-ดู [การวัด API ด้วยตารางจำลองแยก](../neon.md) หรือ [ข้อจำกัดการนำข้อมูลเก่ามาใช้](../neon-migration.md)
+ดู [การวัด API ด้วยตารางจำลองแยก](../neon.md) หรือ [สำรองและกู้คืนข้อมูล](../neon-migration.md)
