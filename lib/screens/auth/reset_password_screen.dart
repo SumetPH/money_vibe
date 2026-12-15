@@ -51,6 +51,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       newPassword: _passwordController.text,
     );
 
+    if (!mounted) return;
     if (!isReset) {
       messenger.showSnackBar(
         SnackBar(
@@ -63,11 +64,15 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
     messenger.showSnackBar(
       SnackBar(
-        content: const Text('ตั้งรหัสผ่านใหม่แล้ว กรุณาเข้าสู่ระบบ'),
+        content: Text(
+          authProvider.isLoggedIn
+              ? 'ตั้งรหัสผ่านแล้ว'
+              : 'ตั้งรหัสผ่านใหม่แล้ว กรุณาเข้าสู่ระบบ',
+        ),
         backgroundColor: AppColors.income,
       ),
     );
-    if (mounted) navigator.pop();
+    navigator.pop();
   }
 
   Future<void> _resendCode() async {

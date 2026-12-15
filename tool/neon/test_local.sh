@@ -27,6 +27,8 @@ SQL
 baseline="$migration/../../../neon/migrations/0001_baseline.sql"
 psql -Xq -v ON_ERROR_STOP=1 -f "$baseline"
 psql -X -v ON_ERROR_STOP=1 -f "$migration/test.sql"
+psql -X -v ON_ERROR_STOP=1 -f "$(dirname "$baseline")/0002_portfolio_uid.sql"
+psql -X -v ON_ERROR_STOP=1 -f "$migration/../../../test/portfolio_rpc.sql"
 if psql -Xq -v ON_ERROR_STOP=1 -f "$baseline" >"$work/repeat.log" 2>&1; then
   echo 'Expected existing database rejection' >&2
   exit 1

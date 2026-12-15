@@ -71,6 +71,7 @@ PGSERVICE="$MV_TARGET" psql -X -c '\conninfo'
 
 ```sh
 PGSERVICE="${MV_TARGET:?missing target}" psql -X -v ON_ERROR_STOP=1 -f neon/migrations/0001_baseline.sql
+PGSERVICE="${MV_TARGET:?missing target}" psql -X -v ON_ERROR_STOP=1 -f neon/migrations/0002_portfolio_uid.sql
 ```
 
 5. ตรวจว่าได้ `COMMIT` แล้ว refresh schema ใน Neon Data API หากมีข้อมูลอยู่แล้วให้ใช้เฉพาะ migration ใหม่ที่ยังไม่เคยรัน

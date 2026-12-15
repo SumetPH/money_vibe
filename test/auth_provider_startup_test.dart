@@ -32,7 +32,7 @@ void main() {
         if (r.url.path.endsWith('/get-session')) {
           expect(r.headers['cookie'], cookie);
           return http.Response(
-            '{"session":{},"user":{"id":"a","name":"Test"}}',
+            '{"session":{},"user":{"id":"a","name":"Test","email":"a@example.test"}}',
             200,
             headers: {'set-auth-jwt': jwt('a', ttl)},
           );
@@ -47,6 +47,79 @@ void main() {
     addTearDown(session.close);
     return session;
   }
+
+  test(
+    'Google user sets first password via email OTP and retries invalid code',
+    () async {
+      const email = 'a@example.test';
+      final paths = <String>[];
+      final session = create((r) async {
+        final path = r.url.path;
+        paths.add(path);
+        if (path.endsWith('/list-accounts')) {
+          return http.Response(
+            '[{"providerId":"google"},{"providerId":"credential"}]',
+            200,
+          );
+        }
+        expect(r.method, 'POST');
+        final data = jsonDecode(r.body) as Map<String, Object?>;
+        if (path.endsWith('/request-password-reset')) {
+          expect(data, {'email': email});
+        } else {
+          expect(data, {
+            'email': email,
+            'otp': paths.length == 2 ? '000000' : '123456',
+            'password': 'test-password',
+          });
+          if (data['otp'] == '000000') {
+            return http.Response('{"code":"INVALID_OTP"}', 400);
+          }
+        }
+        return http.Response('{"success":true}', 200);
+      });
+      await session.restore();
+      final auth = AuthProvider.forTesting(session);
+      expect(await auth.resetPassword(email), isTrue);
+      Future<bool> submit(String code) => auth.resetPasswordWithCode(
+        email: email,
+        code: code,
+        newPassword: 'test-password',
+      );
+      expect(await submit('000000'), isFalse);
+      expect(auth.hasPassword, isFalse);
+      expect(auth.error, 'รหัสไม่ถูกต้องหรือหมดอายุ');
+      expect(await submit('123456'), isTrue);
+      expect(auth.canUnlinkGoogle, isTrue);
+      expect(paths, [
+        '/db/auth/email-otp/request-password-reset',
+        '/db/auth/email-otp/reset-password',
+        '/db/auth/email-otp/reset-password',
+        '/db/auth/list-accounts',
+      ]);
+    },
+  );
+
+  test('existing credentials use current password without OTP', () async {
+    final paths = <String>[];
+    final session = create((r) async {
+      paths.add(r.url.path);
+      if (r.url.path.endsWith('/list-accounts')) {
+        return http.Response('[{"providerId":"credential"}]', 200);
+      }
+      expect(jsonDecode(r.body), {
+        'currentPassword': 'old-password',
+        'newPassword': 'new-password',
+        'revokeOtherSessions': true,
+      });
+      return http.Response('{}', 200);
+    });
+    await session.restore();
+    final auth = AuthProvider.forTesting(session);
+    expect(await auth.changePassword('old-password', 'new-password'), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(paths, ['/db/auth/change-password', '/db/auth/list-accounts']);
+  });
 
   test(
     'web link uses the ID token and checks the original account methods',

@@ -5,15 +5,55 @@ import '../../providers/auth_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_modal_bottom_sheet.dart';
+import '../../widgets/app_confirm_dialog.dart';
+import '../auth/reset_password_screen.dart';
 
-Future<void> showSettingsPasswordSheet(BuildContext context) =>
-    showAppModalBottomSheet<void>(
+Future<void> showSettingsPasswordSheet(BuildContext context) async {
+  final auth = context.read<AuthProvider>();
+  if (!auth.hasPassword) {
+    final email = auth.userEmail;
+    final id = auth.userId;
+    if (email == null || email.isEmpty || id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ไม่พบอีเมล กรุณาเข้าสู่ระบบใหม่')),
+      );
+      return;
+    }
+    final confirmed = await showAppConfirmDialog(
       context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      enableDrag: false,
-      builder: (_) => const SettingsPasswordSheet(),
+      title: 'ตั้งรหัสผ่าน',
+      message: 'ส่งรหัสยืนยันไปที่ $email เพื่อตั้งรหัสผ่านสำหรับบัญชีนี้',
+      confirmLabel: 'ส่งรหัสยืนยัน',
     );
+    if (!confirmed ||
+        !context.mounted ||
+        auth.userId != id ||
+        auth.userEmail != email) {
+      return;
+    }
+    final sent = await auth.resetPassword(email);
+    if (!context.mounted || auth.userId != id || auth.userEmail != email) {
+      return;
+    }
+    if (!sent) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(auth.error ?? 'ส่งรหัสไม่สำเร็จ')));
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ResetPasswordScreen(email: email)),
+    );
+    return;
+  }
+  await showAppModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    isDismissible: false,
+    enableDrag: false,
+    builder: (_) => const SettingsPasswordSheet(),
+  );
+}
 
 class SettingsPasswordSheet extends StatefulWidget {
   const SettingsPasswordSheet({super.key});
@@ -41,9 +81,7 @@ class _SettingsPasswordSheetState extends State<SettingsPasswordSheet> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final auth = context.read<AuthProvider>();
-    final success = auth.hasPassword
-        ? await auth.changePassword(_current.text, _password.text)
-        : await auth.setPassword(_password.text);
+    final success = await auth.changePassword(_current.text, _password.text);
     if (!mounted) return;
     if (success) {
       TextInput.finishAutofillContext();
@@ -80,28 +118,22 @@ class _SettingsPasswordSheetState extends State<SettingsPasswordSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppModalBottomSheetHeader(
-                    title: auth.hasPassword
-                        ? 'เปลี่ยนรหัสผ่าน'
-                        : 'ตั้งรหัสผ่าน',
-                  ),
-                  if (auth.hasPassword) ...[
-                    TextFormField(
-                      controller: _current,
-                      enabled: !auth.isLoading,
-                      obscureText: _obscure,
-                      autofillHints: const [AutofillHints.password],
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: const InputDecoration(
-                        labelText: 'รหัสผ่านปัจจุบัน',
-                      ),
-                      validator: (v) => v == null || v.isEmpty
-                          ? 'กรุณากรอกรหัสผ่านปัจจุบัน'
-                          : null,
+                  const AppModalBottomSheetHeader(title: 'เปลี่ยนรหัสผ่าน'),
+                  TextFormField(
+                    controller: _current,
+                    enabled: !auth.isLoading,
+                    obscureText: _obscure,
+                    autofillHints: const [AutofillHints.password],
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(
+                      labelText: 'รหัสผ่านปัจจุบัน',
                     ),
-                    const SizedBox(height: 16),
-                  ],
+                    validator: (v) => v == null || v.isEmpty
+                        ? 'กรุณากรอกรหัสผ่านปัจจุบัน'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
                   TextFormField(
                     controller: _password,
                     enabled: !auth.isLoading,

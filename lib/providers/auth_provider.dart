@@ -277,11 +277,15 @@ class AuthProvider extends ChangeNotifier {
     required String code,
     required String newPassword,
   }) => _perform(() async {
+    final id = userId;
     await _auth.call('email-otp/reset-password', {
       'email': email,
       'otp': code,
       'password': newPassword,
     });
+    if (id != null && id == userId && userEmail == email) {
+      await reloadSignInMethods();
+    }
   });
 
   Future<bool> changePassword(String currentPassword, String newPassword) =>
@@ -293,11 +297,6 @@ class AuthProvider extends ChangeNotifier {
         });
         await _establish();
       });
-
-  Future<bool> setPassword(String newPassword) => _perform(() async {
-    await _auth.call('set-password', {'newPassword': newPassword});
-    await reloadSignInMethods();
-  });
 
   Future<bool> updateUsername(String name) async {
     isUpdatingUsername = true;
