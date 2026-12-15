@@ -2,9 +2,12 @@
   "name": "money-vibe-neon",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test.mjs" },
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.900.0",
+    "@smithy/fetch-http-handler": "^5.8.1",
     "jose": "^6.1.0"
   }
 }
