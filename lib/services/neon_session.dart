@@ -44,10 +44,12 @@ class NeonSession {
   Future<String>? _refresh;
   static const verifierKey = 'neon_auth_session_verifier';
 
-  Future<({Object? data, String? jwt})> _request(
+  Future<({Object? data, String? jwt, String cookies})> _request(
     String path, {
     Map<String, Object?>? body,
     Map<String, String>? query,
+    Uri? googleCallback,
+    String? challenge,
   }) async {
     final generation = _generation;
     final uri = config.auth.replace(
@@ -63,8 +65,11 @@ class NeonSession {
           )
           ..followRedirects = false
           ..headers['Accept'] = 'application/json';
-    if (!kIsWeb) request.headers["Origin"] = config.auth.origin;
-    if (!kIsWeb && _cookie != null) request.headers['Cookie'] = _cookie!;
+    if (!kIsWeb) {
+      request.headers['Origin'] = googleCallback?.origin ?? config.auth.origin;
+      final cookie = googleCallback == null ? _cookie : challenge;
+      if (cookie != null) request.headers['Cookie'] = cookie;
+    }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.bodyBytes = utf8.encode(jsonEncode(body));
@@ -83,7 +88,8 @@ class NeonSession {
     final raw = utf8.decode(response.bodyBytes);
     final data = raw.isEmpty ? null : jsonDecode(raw);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      if (response.statusCode == 401 &&
+      if (googleCallback == null &&
+          response.statusCode == 401 &&
           (path == 'token' || path == 'get-session')) {
         await clear();
         onExpired?.call();
@@ -94,16 +100,78 @@ class NeonSession {
             : 'HTTP_${response.statusCode}',
       );
     }
-    if (!kIsWeb) {
-      final cookie = RegExp(
-        r'(?:^|,\s*)(__Secure-neon-auth\.session_token=[^;,]+)',
-      ).firstMatch(response.headers['set-cookie'] ?? '')?.group(1);
+    final cookies = response.headers['set-cookie'] ?? '';
+    if (!kIsWeb && googleCallback == null) {
+      final cookie = _sessionCookie(cookies);
       if (cookie != null && cookie != _cookie) {
         await _write(_key, cookie);
         _cookie = cookie;
       }
     }
-    return (data: data, jwt: response.headers['set-auth-jwt']);
+    return (
+      data: data,
+      jwt: response.headers['set-auth-jwt'],
+      cookies: cookies,
+    );
+  }
+
+  static String? _sessionCookie(String cookies) => RegExp(
+    r'(?:^|,\s*)(__Secure-neon-auth\.session_token=[^;,]+)',
+  ).firstMatch(cookies)?.group(1);
+
+  Future<void> signInWithGoogleRedirect(
+    Uri callback,
+    Future<String> Function(Uri) authorize,
+  ) async {
+    if (kIsWeb ||
+        userId != null ||
+        callback.scheme != 'http' ||
+        callback.host != '127.0.0.1' ||
+        callback.userInfo.isNotEmpty ||
+        !callback.hasPort ||
+        callback.hasQuery ||
+        callback.hasFragment) {
+      throw const NeonAuthError('GOOGLE_REDIRECT');
+    }
+    final generation = _generation;
+    final start = await _request(
+      'sign-in/social',
+      googleCallback: callback,
+      body: {
+        'provider': 'google',
+        'disableRedirect': true,
+        'callbackURL': callback.toString(),
+        'errorCallbackURL': callback.toString(),
+      },
+    );
+    final data = start.data;
+    final raw = data is Map ? data['url'] : null;
+    final url = raw is String ? Uri.tryParse(raw) : null;
+    // Neon issues both spellings. Keep these cookies local to this attempt.
+    final challenge = RegExp(
+      r'(?:^|,\s*)(__Secure-neon-auth\.session_chall[ea]nge=[^;,]+)',
+    ).allMatches(start.cookies).map((m) => m[1]!).join('; ');
+    if (url == null || !config.allowsGoogleRedirect(url) || challenge.isEmpty) {
+      throw const NeonAuthError('GOOGLE_REDIRECT');
+    }
+    final verifier = await authorize(url);
+    if (generation != _generation) throw const NeonAuthError('SESSION_CHANGED');
+    if (verifier.isEmpty) throw const NeonAuthError('GOOGLE_VERIFIER');
+    final result = await _request(
+      'get-session',
+      googleCallback: callback,
+      challenge: challenge,
+      query: {verifierKey: verifier},
+    );
+    final cookie = _sessionCookie(result.cookies);
+    final user = _sessionUser(result.data);
+    if (user == null || cookie == null) {
+      throw const NeonAuthError('GOOGLE_VERIFIER');
+    }
+    await _write(_key, cookie);
+    if (generation != _generation) throw const NeonAuthError('SESSION_CHANGED');
+    _cookie = cookie;
+    _setUser(user, result.jwt);
   }
 
   Future<Object?> call(String path, [Map<String, Object?>? body]) async =>
@@ -127,22 +195,33 @@ class NeonSession {
       'get-session',
       query: verifier == null ? null : {verifierKey: verifier},
     );
-    final data = response.data;
+    final user = _sessionUser(response.data);
+    if (user == null) {
+      await clear();
+      return false;
+    }
+    _setUser(user, response.jwt);
+    return true;
+  }
+
+  static Map<String, dynamic>? _sessionUser(Object? data) {
     if (data is! Map ||
         data['user'] is! Map<String, dynamic> ||
         data['session'] == null) {
-      await clear();
-      return false;
+      return null;
     }
     final user = data['user'] as Map<String, dynamic>;
     if (user['id'] is! String || (user['id'] as String).isEmpty) {
       throw const NeonAuthError('INVALID_USER');
     }
+    return user;
+  }
+
+  void _setUser(Map<String, dynamic> user, String? jwt) {
     _generation++;
     _user = user;
-    _jwt = response.jwt;
+    _jwt = jwt;
     _refresh = null;
-    return true;
   }
 
   // Claims are only a freshness/subject check. Neon verifies the signature and enforces RLS.

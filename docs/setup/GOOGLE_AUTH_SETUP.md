@@ -28,6 +28,8 @@
 
 ## 4. iOS
 
+การเข้าสู่ระบบบน iOS เปิดหน้าล็อกอินของระบบผ่าน Neon Auth แล้วรับผลที่ `http://127.0.0.1` บนพอร์ตชั่วคราวเฉพาะในเครื่อง ตรวจว่า Neon Auth ของ branch อนุญาต loopback หากพบ `INVALID_ORIGIN` หรือ `INVALID_CALLBACKURL` ใน Google Cloud ให้คง Authorized redirect URI ของ Neon ไว้ แอปใช้ iOS client สำหรับการเชื่อม Google จากหน้าตั้งค่า
+
 1. สร้าง OAuth client แบบ iOS สองตัว โดยใช้ bundle ID `app.sumetph.moneyvibe.dev` และ `app.sumetph.moneyvibe`
 2. ใส่ iOS Client ID ของ env นั้นใน `GOOGLE_IOS_CLIENT_ID`
 3. คัดลอก `ios/Flutter/GoogleAuth.example.xcconfig` เป็น `ios/Flutter/GoogleAuth.xcconfig` แล้วกรอก:
@@ -40,6 +42,8 @@
    ตัวอย่างเช่น Client ID `123-abc.apps.googleusercontent.com` จะกลับเป็น `com.googleusercontent.apps.123-abc` ใช้ค่าจริงจาก iOS client ของ Google
 4. Debug/Release xcconfig รวมไฟล์นี้ไว้แล้ว และ Runner build settings เลือกค่าตาม flavor ผ่าน `GOOGLE_REVERSED_CLIENT_ID`; Info.plist นำไปใช้เป็น URL scheme ไฟล์ค่าจริงถูก gitignore; ใน CI ให้สร้างไฟล์นี้ก่อน build
 5. แอปส่ง `clientId` และ `serverClientId` ผ่าน Dart จึงไม่ต้องเพิ่ม GIDClientID/GIDServerClientID ใน plist อีก
+
+เมื่อเปิด Google ขั้นตอน build ของ Runner จะตรวจว่า `GOOGLE_IOS_CLIENT_ID` ใน Dart ตรงกับ URL scheme ของ flavor ที่เลือก หาก build หยุด ให้ตรวจ `config/neon.json` คู่กับ `GOOGLE_REVERSED_CLIENT_ID_DEV` หรือ `config/neon.prod.json` คู่กับ `GOOGLE_REVERSED_CLIENT_ID_PROD` ให้ตรงกับ iOS client ของ bundle ID นั้น แล้วสร้าง IPA ใหม่
 
 เมื่อยังไม่ตั้งค่า Google ไฟล์ build ใช้ URL scheme สำรอง `moneyvibe-google-disabled-dev` / `moneyvibe-google-disabled-prod` เพื่อไม่ให้ plist มี scheme ว่าง ค่านี้ใช้ login ไม่ได้ ให้แทนที่ด้วย reversed client ID จริงก่อนเปิด Google ใน config
 

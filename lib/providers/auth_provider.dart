@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import '../config/app_config.dart';
 import '../services/database_manager.dart';
 import '../services/google_auth_service.dart';
+import '../services/ios_google_login_stub.dart'
+    if (dart.library.io) '../services/ios_google_login.dart';
 import '../services/neon_session.dart';
 import '../services/neon_functions.dart';
 import '../utils/web_redirect.dart';
@@ -84,6 +86,15 @@ class AuthProvider extends ChangeNotifier {
         'COOKIE' =>
           'ไม่พบเซสชัน กรุณาตรวจสอบการอนุญาตคุกกี้แล้วเข้าสู่ระบบใหม่',
         'DELETE_PENDING' => 'ตรวจอีเมลเพื่อยืนยันการลบบัญชี',
+        'ACCOUNT_NOT_LINKED' =>
+          'กรุณาเข้าสู่ระบบด้วยอีเมลเดิม แล้วเชื่อม Google ในตั้งค่า > ช่องทางเข้าสู่ระบบ',
+        'INVALID_ORIGIN' || 'INVALID_CALLBACKURL' || 'MISSING_ORIGIN' =>
+          'Neon ไม่อนุญาตที่อยู่รับผลการเข้าสู่ระบบ กรุณาตรวจสอบ Trusted Domains',
+        'GOOGLE_CANCELLED' => 'ยกเลิกการเข้าสู่ระบบด้วย Google แล้ว',
+        'GOOGLE_TIMEOUT' => 'หมดเวลาเข้าสู่ระบบด้วย Google กรุณาลองใหม่',
+        'GOOGLE_BROWSER' => 'เปิดหน้าลงชื่อเข้าใช้ Google ไม่สำเร็จ',
+        'GOOGLE_REDIRECT' || 'GOOGLE_VERIFIER' =>
+          'ยืนยันการเข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่',
         'GOOGLE_LINK_UNCONFIRMED' =>
           'ยังยืนยันการเชื่อม Google ไม่ได้ กรุณาตรวจสอบช่องทางเข้าสู่ระบบอีกครั้ง',
         'GOOGLE_LINK_FAILED' =>
@@ -169,6 +180,12 @@ class AuthProvider extends ChangeNotifier {
 
   Future<bool> _social(bool linking) => _perform(() async {
     if (!isGoogleAvailable) throw const NeonAuthError('GOOGLE_DISABLED');
+    if (!linking && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      await signInOnIos(_auth);
+      emailNeedingConfirmation = null;
+      unawaited(reloadSignInMethods());
+      return;
+    }
     final body = <String, Object?>{
       'provider': 'google',
       'disableRedirect': true,
